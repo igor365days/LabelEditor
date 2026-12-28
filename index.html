@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HPRT HD600 — Label Editor V1</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">HPRT HD600 — Label Editor <span>V1</span></div>
+  <div class="actions">
+    <button id="newBtn">Новый</button>
+    <button id="openBtn">Открыть проект</button>
+    <button id="saveBtn">Сохранить проект</button>
+    <input id="fileInput" type="file" accept=".json" hidden>
+  </div>
+</header>
+<main class="layout">
+  <aside class="left-panel">
+    <section class="panel">
+      <h2>Шаблон</h2>
+      <label>Техническое имя<input id="templateName" value="58x60_standard"></label>
+      <label>Название<input id="displayName" value="58×60 Стандарт"></label>
+      <label>Описание<textarea id="templateDescription">Стандартная этикетка 58×60 мм для весового товара</textarea></label>
+      <div class="label-size">58 × 60 мм</div>
+      <div class="label-dots">464 × 480 dots · 203 dpi</div>
+      <div class="hint">Техническое имя используется для всех файлов TAR-комплекта.</div>
+    </section>
+    <section class="panel"><h2>Объекты</h2><div id="objectList" class="object-list"></div></section>
+    <section class="panel">
+      <h2>Тестовые данные</h2>
+      <label>Название<textarea id="sampleName"></textarea></label>
+      <label>Состав<textarea id="sampleComposition"></textarea></label>
+      <label>Вес<input id="sampleWeight"></label>
+      <label>Цена<input id="samplePrice"></label>
+      <label>Сумма<input id="sampleSum"></label>
+      <label>VMN-13<input id="sampleBarcode"></label>
+    </section>
+  </aside>
+  <section class="workspace">
+    <div class="preview-wrap"><div id="labelPreview" class="label-preview" tabindex="0"></div></div>
+    <div class="preview-note">Перетаскивание мышью меняет X/Y. Размеры и шрифт меняются справа.</div>
+  </section>
+  <aside class="right-panel">
+    <section class="panel properties"><h2>Свойства</h2><div id="properties"></div></section>
+    <section class="panel checks"><h2>Проверка</h2><div id="validation"></div></section>
+  </aside>
+</main>
+<footer class="bottom-bar">
+  <button id="validateBtn" class="primary">Проверить шаблон</button>
+  <button id="exportTarBtn" class="primary">Экспортировать шаблон (.TAR)</button>
+  <button id="exportBtn">Экспортировать ZPL</button>
+  <span id="status"></span>
+</footer>
+<script src="editor.js"></script>
+</body>
+</html>
