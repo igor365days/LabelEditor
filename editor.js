@@ -232,6 +232,8 @@ function validatePackageFiles(files){
  const size=manifest.size||{};
  if(size.width_mm!==58||size.height_mm!==60||size.dpi!==203||size.width_dots!==W||size.height_dots!==H)throw Error("Неподдерживаемые размеры этикетки");
  if(!manifest.editor||!Array.isArray(manifest.editor.objects))throw Error("В JSON отсутствует полное описание макета editor.objects");
+ const fieldIds=new Set((manifest.fields||[]).map(x=>x.id));
+ for(let i=1;i<=6;i++)if(!fieldIds.has("FN"+i))throw Error("В JSON отсутствует описание поля FN"+i);
  const zpl=new TextDecoder().decode(files.get(manifest.name+".zpl"));
  if(!zpl.includes("^DFE:PRODUCT_NAME.ZPL")||!zpl.includes("^DFE:WORKING.ZPL"))throw Error("В ZPL должны присутствовать обе формы");
  for(let i=1;i<=6;i++)if(!zpl.includes("^FN"+i))throw Error("В ZPL отсутствует FN"+i);
