@@ -24,9 +24,11 @@ const state = {
     {id:"lv",name:"Вертикальная линия",form:"WORKING",type:"line-v",x:210,y:360,w:2,h:120,thickness:2}
   ]
 };
-const context = { state, TextEncoder, Uint8Array, Date, Object, Math, String, JSON };
-vm.runInNewContext(helpers + "\nthis.api={generateZPL,makeManifest,makeTar};", context);
-const { generateZPL, makeManifest, makeTar } = context.api;
+state.objects[0].future_object_property = { preserve: true };
+state.passport = { future_top_level: "keep", metadata: { future_metadata: "keep" }, editor: { future_editor: "keep" }, fields: [{ id: "FN1", future_field: "keep" }] };
+const context = { state, TextEncoder, Uint8Array, DataView, Date, Object, Math, String, JSON };
+vm.runInNewContext(helpers + "\nthis.api={generateZPL,makeManifest,makeTar,makePassportBytes,sha256Hex};", context);
+const { generateZPL, makeManifest, makeTar, makePassportBytes, sha256Hex } = context.api;
 
 function readString(bytes, start, length) {
   let end = start;
@@ -72,7 +74,9 @@ for (const command of ["^DFE:PRODUCT_NAME.ZPL","^DFE:WORKING.ZPL","^PW464","^LL4
 
 const passport = makeManifest();
 assert.equal(passport.format, "label-template");
-assert.equal(passport.version, 1);
+assert.equal(passport.package_format_version, 1);
+assert.equal(passport.project_schema_version, 1);
+assert.equal(sha256Hex(new TextEncoder().encode("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 assert.deepEqual(JSON.parse(JSON.stringify(passport.size)), {
   width_mm: 58, height_mm: 60, dpi: 203, width_dots: 464, height_dots: 480
 });
@@ -108,24 +112,36 @@ function makePng(width, height) {
 const pngFixture = new Uint8Array(makePng(464, 480));
 assert.equal(Buffer.from(pngFixture).readUInt32BE(16), 464);
 assert.equal(Buffer.from(pngFixture).readUInt32BE(20), 480);
+const packageData = makePassportBytes(new TextEncoder().encode(zpl), pngFixture);
+const finalPassport = packageData.passport;
+assert.equal(finalPassport.integrity.algorithm, "sha256");
+assert.equal(finalPassport.integrity.zpl, sha256Hex(new TextEncoder().encode(zpl)));
+assert.equal(finalPassport.integrity.png, sha256Hex(pngFixture));
 const archive = makeTar([
   { name: "58x60_standard.zpl", data: new TextEncoder().encode(zpl) },
   { name: "58x60_standard.png", data: pngFixture },
-  { name: "58x60_standard.json", data: new TextEncoder().encode(JSON.stringify(passport)) }
+  { name: "58x60_standard.json", data: packageData.jsonBytes }
 ]);
 const entries = inspectTar(archive);
 assert.deepEqual(entries.map(entry => entry.name), [
   "58x60_standard.zpl", "58x60_standard.png", "58x60_standard.json"
 ]);
 assert.equal(JSON.parse(Buffer.from(entries[2].data).toString("utf8")).editor.objects.length, state.objects.length);
+assert.deepEqual(Buffer.from(entries[0].data), Buffer.from(new TextEncoder().encode(zpl)));
+assert.deepEqual(Buffer.from(entries[1].data), Buffer.from(pngFixture));
 
 const openStart = source.indexOf("function readTarV1(buffer)");
 const openEnd = source.indexOf('$("fileInput").onchange', openStart);
 assert(openStart >= 0 && openEnd > openStart, "TAR restore helpers must be present");
 const openContext = {
-  TextDecoder, Uint8Array, DataView, Map, Set, W: 464, H: 480,
+  TextDecoder, TextEncoder, Uint8Array, DataView, Map, Set, W: 464, H: 480, structuredClone,
+  u8(value) { return new TextEncoder().encode(value); },
   SAMPLE: { name: "Sample", weight: "1.000", composition: "Test", price: "10.00", sum: "10.00", barcode: "123456789012" }
 };
+const shaStart = source.indexOf("function sha256Bytes");
+const shaEnd = source.indexOf("function canvasPreview()", shaStart);
+vm.runInNewContext(source.slice(shaStart, shaEnd) +
+  "\nthis.shaApi={verifyPassportIntegrity,sha256Hex};", openContext);
 vm.runInNewContext(source.slice(openStart, openEnd) +
   "\nthis.openApi={readTarV1,restoreTarProject};", openContext);
 const restored = openContext.openApi.restoreTarProject(archive.buffer);
@@ -133,8 +149,40 @@ assert.equal(restored.template.name, "58x60_standard");
 assert.equal(restored.width, 464);
 assert.equal(restored.height, 480);
 assert.equal(restored.objects.length, state.objects.length);
+assert.equal(restored.passport.future_top_level, "keep");
+assert.equal(restored.passport.metadata.future_metadata, "keep");
+assert.equal(restored.passport.editor.future_editor, "keep");
+assert.equal(restored.passport.fields[0].future_field, "keep");
+assert.deepEqual(restored.objects[0].future_object_property, { preserve: true });
+const restoredContext = { state: restored, Object };
+vm.runInNewContext(source.slice(source.indexOf("function makeManifest()"), source.indexOf("function sha256Bytes")), restoredContext);
+const reManifest = restoredContext.makeManifest();
+assert.equal(reManifest.future_top_level, "keep");
+assert.equal(reManifest.editor.future_editor, "keep");
+assert.deepEqual(reManifest.editor.objects[0].future_object_property, { preserve: true });
 assert.equal(restored.objects.find(object => object.fn === "FN1").form, "PRODUCT_NAME");
 assert.equal(restored.objects.find(object => object.fn === "FN6").form, "WORKING");
+const newerPassport = JSON.parse(Buffer.from(entries[2].data).toString("utf8"));
+newerPassport.project_schema_version = 2;
+const newerArchive = makeTar([
+  { name: entries[0].name, data: entries[0].data },
+  { name: entries[1].name, data: entries[1].data },
+  { name: entries[2].name, data: new Uint8Array(Buffer.from(JSON.stringify(newerPassport), "utf8")) }
+]);
+assert.throws(() => openContext.openApi.restoreTarProject(newerArchive.buffer), /более новой версией схемы/);
+const damagedPng = new Uint8Array(entries[1].data);
+damagedPng[damagedPng.length - 5] ^= 1;
+const damagedArchive = makeTar([
+  { name: entries[0].name, data: entries[0].data },
+  { name: entries[1].name, data: damagedPng },
+  { name: entries[2].name, data: entries[2].data }
+]);
+assert.throws(() => openContext.openApi.restoreTarProject(damagedArchive.buffer), /SHA-256 не совпадает/);
+assert.deepEqual(makeTar([
+  { name: "58x60_standard.zpl", data: new TextEncoder().encode(zpl) },
+  { name: "58x60_standard.png", data: pngFixture },
+  { name: "58x60_standard.json", data: packageData.jsonBytes }
+]), archive, "TAR generation must be deterministic");
 const inconsistentPassport = JSON.parse(Buffer.from(entries[2].data).toString("utf8"));
 inconsistentPassport.size.height_dots = 470;
 const inconsistentArchive = makeTar([
