@@ -185,10 +185,14 @@ assert.deepEqual(makeTar([
 ]), archive, "TAR generation must be deterministic");
 const inconsistentPassport = JSON.parse(Buffer.from(entries[2].data).toString("utf8"));
 inconsistentPassport.size.height_dots = 470;
+inconsistentPassport.integrity.json = "0".repeat(64);
+let inconsistentJson = JSON.stringify(inconsistentPassport, null, 2);
+const inconsistentDigest = sha256Hex(new TextEncoder().encode(inconsistentJson));
+inconsistentJson = inconsistentJson.replace('"json": "' + "0".repeat(64) + '"', '"json": "' + inconsistentDigest + '"');
 const inconsistentArchive = makeTar([
   { name: entries[0].name, data: entries[0].data },
   { name: entries[1].name, data: entries[1].data },
-  { name: entries[2].name, data: new Uint8Array(Buffer.from(JSON.stringify(inconsistentPassport), "utf8")) }
+  { name: entries[2].name, data: new Uint8Array(Buffer.from(inconsistentJson, "utf8")) }
 ]);
 assert.throws(() => openContext.openApi.restoreTarProject(inconsistentArchive.buffer),
   /Размеры в dots не согласуются/);
