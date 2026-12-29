@@ -215,7 +215,7 @@ function validatePngV1(bytes,width,height){
  if(!header||!data||!end||offset!==bytes.length)throw Error("Неполная структура PNG");
  return true;
 }
-function restoreTarProject(buffer){
+function restoreTarProject(buffer,archiveName){
  const entries=readTarV1(buffer);
  const jsonEntry=entries.find(e=>e.name.endsWith(".json")),zplEntry=entries.find(e=>e.name.endsWith(".zpl")),pngEntry=entries.find(e=>e.name.endsWith(".png"));
  if(!jsonEntry||!zplEntry||!pngEntry)throw Error("Отсутствует обязательный файл TAR");
@@ -224,6 +224,7 @@ function restoreTarProject(buffer){
  if(passport.project_schema_version>1)throw Error("Проект создан более новой версией схемы ("+passport.project_schema_version+"). Обновите LabelEditor; исходный файл не изменён.");
  if(passport.project_schema_version!==1)throw Error("Эта версия LabelEditor не поддерживает схему проекта "+passport.project_schema_version);
  const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]{1,47}$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
+ if(archiveName&&archiveName!==name+".tar")throw Error("Имя TAR-архива должно совпадать с техническим идентификатором "+name);
  if(entries.map(e=>e.name).join("|")!==[name+".zpl",name+".png",name+".json"].join("|"))throw Error("Файлы TAR должны идти в порядке ZPL, PNG, JSON");
  if(typeof passport.metadata.display_name!=="string"||typeof passport.metadata.description!=="string")throw Error("Некорректные метаданные шаблона");
  verifyPassportIntegrity(passport,jsonEntry.data,zplEntry.data,pngEntry.data);
@@ -249,6 +250,6 @@ function restoreTarProject(buffer){
 function decoderText(data){return new TextDecoder("utf-8",{fatal:true}).decode(data);}
 function restoreTarProjectFromPassport(passport){if(passport.format!=="label-template"||passport.package_format_version!==1||passport.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");return restorePassportModel(passport);}
 function restorePassportModel(passport){const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE,...(ed.sample_data||{})},selected:ed.selected_object_id||ed.objects[0]?.id||"",passport:structuredClone(passport)};}
-$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result);else{const x=JSON.parse(r.result);if(x.format==="label-template"){if(x.project_schema_version>1)throw Error("Проект создан более новой версией схемы. Обновите LabelEditor; исходный файл не изменён.");if(x.package_format_version!==1||x.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");state=restoreTarProjectFromPassport(x);}else{if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
+$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result,f.name);else{const x=JSON.parse(r.result);if(x.format==="label-template"){if(x.project_schema_version>1)throw Error("Проект создан более новой версией схемы. Обновите LabelEditor; исходный файл не изменён.");if(x.package_format_version!==1||x.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");state=restoreTarProjectFromPassport(x);}else{if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
 function syncSamples(){state.template=state.template||{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"};$("templateName").value=state.template.name||"";$("displayName").value=state.template.display_name||"";$("templateDescription").value=state.template.description||"";for(const [id,key] of [["sampleName","name"],["sampleComposition","composition"],["sampleWeight","weight"],["samplePrice","price"],["sampleSum","sum"],["sampleBarcode","barcode"]])$(id).value=state.sample[key]||"";}
 render();
