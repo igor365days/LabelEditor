@@ -135,6 +135,15 @@ assert.equal(restored.height, 480);
 assert.equal(restored.objects.length, state.objects.length);
 assert.equal(restored.objects.find(object => object.fn === "FN1").form, "PRODUCT_NAME");
 assert.equal(restored.objects.find(object => object.fn === "FN6").form, "WORKING");
+const inconsistentPassport = JSON.parse(Buffer.from(entries[2].data).toString("utf8"));
+inconsistentPassport.size.height_dots = 470;
+const inconsistentArchive = api.makeTar([
+  { name: entries[0].name, data: entries[0].data },
+  { name: entries[1].name, data: entries[1].data },
+  { name: entries[2].name, data: new Uint8Array(Buffer.from(JSON.stringify(inconsistentPassport), "utf8")) }
+]);
+assert.throws(() => openContext.openApi.restoreTarProject(inconsistentArchive.buffer),
+  /Размеры в dots не согласуются/);
 async function testCanvasPreview() {
   const canvasContext = {
     fillRect() {}, fillText() {},
