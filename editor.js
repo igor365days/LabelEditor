@@ -98,10 +98,64 @@ function padBytes(n){return new Uint8Array((512-n%512)%512);}
 function tarField(value,size){const out=new Uint8Array(size),b=u8(String(value));out.set(b.slice(0,size-1));return out;}
 function tarOctal(value,size){const out=new Uint8Array(size),s=Math.floor(value).toString(8).padStart(size-1,"0");out.set(u8(s.slice(-(size-1))+" "));return out;}
 function tarHeader(name,size){
- const h=new Uint8Array(512);h.set(tarField(name,100),0);h.set(tarField("0000644",8),100);h.set(tarOctal(0,8),108);h.set(tarOctal(0,8),116);h.set(tarOctal(size,12),124);h.set(tarOctal(Math.floor(Date.now()/1000),12),136);h.set(u8("        "),148);h[156]=48;h.set(tarField("ustar",6),257);h.set(tarField("00",2),263);h.set(tarField("label-editor",32),265);h.set(tarField("label-editor",32),297);let sum=0;for(const x of h)sum+=x;h.set(u8(sum.toString(8).padStart(6,"0")+" \0"),148);return h;
+ const h=new Uint8Array(512);h.set(tarField(name,100),0);h.set(tarField("0000644",8),100);h.set(tarOctal(0,8),108);h.set(tarOctal(0,8),116);h.set(tarOctal(size,12),124);h.set(tarOctal(0,12),136);h.set(u8("        "),148);h[156]=48;h.set(tarField("ustar",6),257);h.set(tarField("00",2),263);h.set(tarField("label-editor",32),265);h.set(tarField("label-editor",32),297);let sum=0;for(const x of h)sum+=x;h.set(u8(sum.toString(8).padStart(6,"0")+" \0"),148);return h;
 }
 function makeTar(files){const base=state.template.name,expected=[base+".zpl",base+".png",base+".json"];if(files.length!==3||files.some((f,i)=>f.name!==expected[i]))throw Error("TAR V1 должен содержать ровно ZPL, PNG и JSON с одним техническим именем");const parts=[];for(const f of files){const data=f.data instanceof Uint8Array?f.data:u8(f.data),limit=f.name.endsWith(".png")?196608:f.name.endsWith(".zpl")||f.name.endsWith(".json")?4096:0;if(!limit||data.length===0||data.length>limit)throw Error("Размер файла не соответствует TAR V1: "+f.name);parts.push(tarHeader(f.name,data.length),data,padBytes(data.length));}parts.push(new Uint8Array(1024));let total=0;for(const p of parts)total+=p.length;if(total>262144)throw Error("TAR превышает допустимый размер");const out=new Uint8Array(total);let pos=0;for(const p of parts){out.set(p,pos);pos+=p.length;}return out;}
-function makeManifest(){const fieldMap={FN1:{name:"Наименование",type:"text",required:true},FN2:{name:"Вес",type:"weight",required:true},FN3:{name:"Состав",type:"text",required:false},FN4:{name:"Цена",type:"price",required:true},FN5:{name:"Сумма",type:"sum",required:true},FN6:{name:"Штрихкод",type:"ean13",required:true}};return{format:"label-template",version:1,metadata:{name:state.template.name,display_name:state.template.display_name,description:state.template.description},size:{width_mm:58,height_mm:60,dpi:203,width_dots:state.width,height_dots:state.height},fields:Object.entries(fieldMap).map(([id,v])=>({id,...v})),editor:{version:1,encoding:state.encoding,objects:state.objects.map(o=>({...o}))}};}
+function makeManifest(){
+ const prior=state.passport||{};
+ const fieldMap={FN1:{name:"Наименование",type:"text",required:true},FN2:{name:"Вес",type:"weight",required:true},FN3:{name:"Состав",type:"text",required:false},FN4:{name:"Цена",type:"price",required:true},FN5:{name:"Сумма",type:"sum",required:true},FN6:{name:"Штрихкод",type:"ean13",required:true}};
+ const oldFields=Array.isArray(prior.fields)?prior.fields:[];
+ return{
+  ...prior,
+  format:"label-template",
+  package_format_version:1,
+  project_schema_version:1,
+  metadata:{...(prior.metadata||{}),name:state.template.name,display_name:state.template.display_name,description:state.template.description},
+  size:{...(prior.size||{}),width_mm:58,height_mm:60,dpi:203,width_dots:state.width,height_dots:state.height},
+  fields:Object.entries(fieldMap).map(([id,value])=>({...oldFields.find(field=>field.id===id),id,...value})),
+  editor:{...(prior.editor||{}),version:1,encoding:state.encoding,objects:state.objects.map(o=>({...o}))}
+ };
+}
+
+function sha256Bytes(input){
+ const bytes=input instanceof Uint8Array?input:new Uint8Array(input);
+ const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+ const bitLength=bytes.length*8,total=Math.ceil((bytes.length+9)/64)*64,data=new Uint8Array(total);data.set(bytes);data[bytes.length]=0x80;
+ const dv=new DataView(data.buffer);const hi=Math.floor(bitLength/0x100000000),lo=bitLength>>>0;dv.setUint32(total-8,hi);dv.setUint32(total-4,lo);
+ let Hh=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+ const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let off=0;off<total;off+=64){
+  const w=new Uint32Array(64);for(let i=0;i<16;i++)w[i]=dv.getUint32(off+i*4);
+  for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2],s0=rotr(a,7)^rotr(a,18)^(a>>>3),s1=rotr(b,17)^rotr(b,19)^(b>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;}
+  let [a,b,c,d,e,f,g,h]=Hh;
+  for(let i=0;i<64;i++){const S1=rotr(e,6)^rotr(e,11)^rotr(e,25),ch=(e&f)^(~e&g),t1=(h+S1+ch+K[i]+w[i])>>>0,S0=rotr(a,2)^rotr(a,13)^rotr(a,22),maj=(a&b)^(a&c)^(b&c),t2=(S0+maj)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}
+  Hh=Hh.map((v,i)=>(v+[a,b,c,d,e,f,g,h][i])>>>0);
+ }
+ const out=new Uint8Array(32),outView=new DataView(out.buffer);Hh.forEach((v,i)=>outView.setUint32(i*4,v));return out;
+}
+function sha256Hex(input){return [...sha256Bytes(input)].map(v=>v.toString(16).padStart(2,"0")).join("");}
+function makePassportBytes(zplBytes,pngBytes){
+ const passport=makeManifest();
+ passport.integrity={algorithm:"sha256",zpl:sha256Hex(zplBytes),png:sha256Hex(pngBytes),json:"0".repeat(64)};
+ let jsonText=JSON.stringify(passport,null,2);
+ const placeholder='"json": "'+"0".repeat(64)+'"';
+ if(!jsonText.includes(placeholder))throw Error("Не удалось сформировать JSON self-digest placeholder");
+ const digest=sha256Hex(u8(jsonText));
+ jsonText=jsonText.replace(placeholder,'"json": "'+digest+'"');
+ return {passport,jsonText,jsonBytes:u8(jsonText)};
+}
+function verifyPassportIntegrity(passport,jsonBytes,zplBytes,pngBytes){
+ const integrity=passport.integrity;
+ if(!integrity||integrity.algorithm!=="sha256"||![integrity.zpl,integrity.png,integrity.json].every(x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x)))throw Error("Некорректный блок SHA-256 integrity");
+ if(sha256Hex(zplBytes)!==integrity.zpl||sha256Hex(pngBytes)!==integrity.png)throw Error("SHA-256 не совпадает для ZPL или PNG");
+ const raw=new TextDecoder("utf-8",{fatal:true}).decode(jsonBytes);
+ const matches=[...raw.matchAll(/"json"\s*:\s*"([0-9a-f]{64})"/g)];
+ if(matches.length!==1||matches[0][1]!==integrity.json)throw Error("Некорректное поле JSON self-digest");
+ const masked=raw.slice(0,matches[0].index)+raw.slice(matches[0].index).replace(integrity.json,"0".repeat(64));
+ if(sha256Hex(u8(masked))!==integrity.json)throw Error("SHA-256 JSON self-digest не совпадает");
+ return true;
+}
+
 function canvasPreview(){
  const c=document.createElement("canvas");c.width=W;c.height=H;const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
  state.objects.forEach(o=>{
@@ -114,7 +168,7 @@ function canvasPreview(){
 async function exportTemplateTar(){
  const v=validate(true);renderValidation();if(!v.ok){alert("Экспорт запрещён: сначала исправьте ошибки проверки.");return;}
  const name=state.template.name.trim();if(!/^[A-Za-z0-9_-]{1,47}$/.test(name)){alert("Техническое имя: 1–47 латинских букв, цифр, _ или -.");return;}
- const png=await canvasPreview(),manifest=JSON.stringify(makeManifest(),null,2),tar=makeTar([{name:name+".zpl",data:u8(generateZPL())},{name:name+".png",data:png},{name:name+".json",data:u8(manifest)}]);download(name+".tar",tar);$("status").textContent="Создан шаблон "+name+".tar";
+ const zpl=u8(generateZPL()),png=await canvasPreview(),packageData=makePassportBytes(zpl,png),tar=makeTar([{name:name+".zpl",data:zpl},{name:name+".png",data:png},{name:name+".json",data:packageData.jsonBytes}]);download(name+".tar",tar);$("status").textContent="Создан шаблон "+name+".tar";
 }
 $("templateName").value=state.template.name;$("displayName").value=state.template.display_name;$("templateDescription").value=state.template.description;
 $("templateName").oninput=e=>state.template.name=e.target.value.trim();$("displayName").oninput=e=>state.template.display_name=e.target.value;$("templateDescription").oninput=e=>state.template.description=e.target.value;
@@ -147,8 +201,11 @@ function restoreTarProject(buffer){
  const jsonEntry=entries.find(e=>e.name.endsWith(".json")),zplEntry=entries.find(e=>e.name.endsWith(".zpl")),pngEntry=entries.find(e=>e.name.endsWith(".png"));
  if(!jsonEntry||!zplEntry||!pngEntry)throw Error("Отсутствует обязательный файл TAR");
  const passport=JSON.parse(decoderText(jsonEntry.data));
- if(passport.format!=="label-template"||passport.version!==1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт");
+ if(passport.format!=="label-template"||passport.package_format_version!==1||!Number.isInteger(passport.project_schema_version)||passport.project_schema_version<1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт или версия формата");
+ if(passport.project_schema_version>1)throw Error("Проект создан более новой версией схемы ("+passport.project_schema_version+"). Обновите LabelEditor; исходный файл не изменён.");
+ if(passport.project_schema_version!==1)throw Error("Эта версия LabelEditor не поддерживает схему проекта "+passport.project_schema_version);
  const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]{1,47}$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
+ verifyPassportIntegrity(passport,jsonEntry.data,zplEntry.data,pngEntry.data);
  if(!passport.size||![passport.size.width_mm,passport.size.height_mm,passport.size.dpi,passport.size.width_dots,passport.size.height_dots].every(Number.isInteger)||passport.size.width_mm<1||passport.size.width_mm>999||passport.size.height_mm<1||passport.size.height_mm>999||passport.size.dpi<1||passport.size.dpi>999||passport.size.width_dots<1||passport.size.width_dots>9999||passport.size.height_dots<1||passport.size.height_dots>9999)throw Error("Некорректные размеры или DPI в JSON");
  if(Math.abs(passport.size.width_dots-Math.round(passport.size.width_mm*passport.size.dpi/25.4))>1||Math.abs(passport.size.height_dots-Math.round(passport.size.height_mm*passport.size.dpi/25.4))>1)throw Error("Размеры в dots не согласуются с миллиметрами и DPI");
  if(passport.size.width_dots!==W||passport.size.height_dots!==H)throw Error("Эта версия редактора поддерживает редактирование только 464×480 dots");
@@ -167,9 +224,11 @@ function restoreTarProject(buffer){
  const productForm=zpl.slice(productStart,productEnd),workingForm=zpl.slice(workingStart,workingEnd),productHeader=zpl.slice(0,productStart),workingHeader=zpl.slice(productEnd+3,workingStart);if(!productForm.includes("^FN1")||/\^FN[2-6]/.test(productForm)||workingForm.includes("^FN1"))throw Error("Неверное распределение FN по формам");for(let i=2;i<=6;i++)if(!workingForm.includes("^FN"+i))throw Error("В форме WORKING отсутствует FN"+i);
  for(const header of [productHeader,workingHeader])if(!header.includes("^CI33")||!header.includes("^PW"+passport.size.width_dots)||!header.includes("^LL"+passport.size.height_dots))throw Error("Параметры ZPL не соответствуют паспорту");
  const needsProductTbn=passport.editor.objects.some(o=>o.type==="text"&&o.form==="PRODUCT_NAME"&&o.multiline),needsWorkingTbn=passport.editor.objects.some(o=>o.type==="text"&&o.form==="WORKING"&&o.multiline);if((needsProductTbn&&!productForm.includes("^TBN"))||(needsWorkingTbn&&!workingForm.includes("^TBN"))||!workingForm.includes("^BEN"))throw Error("В ZPL отсутствуют обязательные команды текста или штрихкода");
- const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE},selected:ed.objects[0]?.id||""};
+ return restorePassportModel(passport);
 }
 function decoderText(data){return new TextDecoder("utf-8",{fatal:true}).decode(data);}
-$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result);else{const x=JSON.parse(r.result);if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
+function restoreTarProjectFromPassport(passport){const z=u8(generateZPL()),p=new Uint8Array(0);return restorePassportModel(passport);}
+function restorePassportModel(passport){const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE},selected:ed.objects[0]?.id||"",passport:structuredClone(passport)};}
+$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result);else{const x=JSON.parse(r.result);if(x.format==="label-template"){if(x.project_schema_version>1)throw Error("Проект создан более новой версией схемы. Обновите LabelEditor; исходный файл не изменён.");if(x.package_format_version!==1||x.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");state=restoreTarProjectFromPassport(x);}else{if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
 function syncSamples(){state.template=state.template||{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"};$("templateName").value=state.template.name||"";$("displayName").value=state.template.display_name||"";$("templateDescription").value=state.template.description||"";for(const [id,key] of [["sampleName","name"],["sampleComposition","composition"],["sampleWeight","weight"],["samplePrice","price"],["sampleSum","sum"],["sampleBarcode","barcode"]])$(id).value=state.sample[key]||"";}
 render();
