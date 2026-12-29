@@ -157,14 +157,46 @@ function verifyPassportIntegrity(passport,jsonBytes,zplBytes,pngBytes){
  return true;
 }
 
+function pngChunk(type,data){
+ const name=u8(type),out=new Uint8Array(12+data.length),view=new DataView(out.buffer);
+ view.setUint32(0,data.length);out.set(name,4);out.set(data,8);
+ view.setUint32(8+data.length,pngCrc32(out.subarray(4,8+data.length)));
+ return out;
+}
+async function encodeMonochromePng(canvas){
+ if(typeof CompressionStream!=="function")throw Error("Браузер не поддерживает сжатие PNG; обновите браузер.");
+ const ctx=canvas.getContext("2d",{willReadFrequently:true}),rgba=ctx.getImageData(0,0,W,H).data;
+ const stride=Math.ceil(W/8),raw=new Uint8Array((stride+1)*H);
+ for(let y=0;y<H;y++){
+  const row=y*(stride+1);raw[row]=0;
+  for(let x=0;x<W;x++){
+   const p=(y*W+x)*4;
+   const gray=(rgba[p]*299+rgba[p+1]*587+rgba[p+2]*114)/1000;
+   const alpha=rgba[p+3]/255;
+   const luminance=gray*alpha+255*(1-alpha);
+   if(luminance<160)raw[row+1+(x>>3)]|=0x80>>(x&7);
+  }
+ }
+ const stream=new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"));
+ const compressed=new Uint8Array(await new Response(stream).arrayBuffer());
+ const ihdr=new Uint8Array(13),v=new DataView(ihdr.buffer);
+ v.setUint32(0,W);v.setUint32(4,H);ihdr[8]=1;ihdr[9]=0;ihdr[10]=0;ihdr[11]=0;ihdr[12]=0;
+ const signature=new Uint8Array([137,80,78,71,13,10,26,10]);
+ const chunks=[signature,pngChunk("IHDR",ihdr),pngChunk("IDAT",compressed),pngChunk("IEND",new Uint8Array(0))];
+ const total=chunks.reduce((n,c)=>n+c.length,0),out=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.length;}
+ validatePngV1(out,W,H);
+ if(out[24]!==1||out[25]!==0)throw Error("PNG должен быть строго чёрно-белым 1-bit grayscale");
+ return out;
+}
 function canvasPreview(){
  const c=document.createElement("canvas");c.width=W;c.height=H;const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
  state.objects.forEach(o=>{
-  if(o.type==="line-h"||o.type==="line-v"){ctx.fillStyle="#111";ctx.fillRect(o.x,o.y,o.w,o.h);return;}
-  if(o.type==="text"){ctx.fillStyle="#111";ctx.font=`${o.font}px Arial`;const words=displayText(o).split(/\s+/);let line="",yy=o.y+o.font;for(const word of words){const test=line?line+" "+word:word;if(ctx.measureText(test).width>o.w&&line){ctx.fillText(line,o.x,yy);yy+=o.font*1.08;line=word;if(yy>o.y+o.h)break;}else line=test;}if(yy<=o.y+o.h)ctx.fillText(line,o.x,yy);}
-  if(o.type==="barcode"){const b=eanBars(state.sample.barcode);if(!b)return;ctx.fillStyle="#111";for(let i=0;i<b.bits.length;i++)if(b.bits[i]==="1")ctx.fillRect(o.x+i*o.module,o.y,o.module,o.h);ctx.font="10px Arial";ctx.fillText(b.full,o.x,o.y+o.h+10);}
+  if(o.type==="line-h"||o.type==="line-v"){ctx.fillStyle="#000";ctx.fillRect(o.x,o.y,o.w,o.h);return;}
+  if(o.type==="text"){ctx.fillStyle="#000";ctx.font=`${o.font}px Arial`;const words=displayText(o).split(/\\s+/);let line="",yy=o.y+o.font;for(const word of words){const test=line?line+" "+word:word;if(ctx.measureText(test).width>o.w&&line){ctx.fillText(line,o.x,yy);yy+=o.font*1.08;line=word;if(yy>o.y+o.h)break;}else line=test;}if(yy<=o.y+o.h)ctx.fillText(line,o.x,yy);}
+  if(o.type==="barcode"){const b=eanBars(state.sample.barcode);if(!b)return;ctx.fillStyle="#000";for(let i=0;i<b.bits.length;i++)if(b.bits[i]==="1")ctx.fillRect(o.x+i*o.module,o.y,o.module,o.h);ctx.font="10px Arial";ctx.fillText(b.full,o.x,o.y+o.h+10);}
  });
- return new Promise((resolve,reject)=>c.toBlob(blob=>{if(!blob){reject(Error("Не удалось сформировать PNG"));return;}const r=new FileReader();r.onload=()=>{const data=new Uint8Array(r.result);if(data.length<24||data[0]!==137||data[1]!==80||data[2]!==78||data[3]!==71) return reject(Error("Сформирован некорректный PNG"));const v=new DataView(data.buffer,data.byteOffset,data.byteLength);if(v.getUint32(16)!==W||v.getUint32(20)!==H)return reject(Error("Размер PNG не совпадает с размером этикетки"));resolve(data);};r.onerror=()=>reject(Error("Ошибка чтения PNG"));r.readAsArrayBuffer(blob);},"image/png"));
+ return encodeMonochromePng(c);
 }
 async function exportTemplateTar(){
  const v=validate(true);renderValidation();if(!v.ok){alert("Экспорт запрещён: сначала исправьте ошибки проверки.");return;}
