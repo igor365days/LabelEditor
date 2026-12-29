@@ -1,12 +1,22 @@
 # Label template package contract — TAR V1
 
-Status: agreed contract; implementation and interoperability tests are in progress.
+Status: normative shared contract for LabelEditor and ScalePrinter.
 Contract identifier: `label-template-tar`.
-Contract version: `1`.
+Package format version: `1`.
+Authoring application: `igor365days/LabelEditor`.
+Consumer: `igor365days/ScalePrinter`.
 
-## 1. Package
+This is the same package contract as `igor365days/ScalePrinter/docs/TEMPLATE_FORMAT.md`. Both files must be updated together. LabelEditor owns project authoring and package generation; ScalePrinter owns installation, storage, catalog, validation for use and printing.
 
-One `.tar` archive is one portable template. It contains exactly three regular files, all at archive root and in this canonical order:
+## 1. Responsibilities
+
+LabelEditor is the sole author of the template project: layout, objects, coordinates, fonts, graphics, barcodes, FN1–FN6 data bindings, ZPL, PNG preview and TAR package. ScalePrinter is a consumer of the finished package. It validates, installs, stores, catalogs, selects, prints and exports; it does not design, repair or regenerate package members.
+
+The JSON passport is the complete editable project source. It must retain all editor information needed to restore the project. The PNG is preview-only. ZPL is the only print source. ScalePrinter must preserve all three original member byte streams, including JSON properties it does not understand.
+
+## 2. TAR package
+
+One archive is one template and contains exactly three root-level regular files in this order:
 
 ```text
 <name>.tar
@@ -15,130 +25,81 @@ One `.tar` archive is one portable template. It contains exactly three regular f
 └── <name>.json
 ```
 
-All three basenames MUST equal `metadata.name`. No directory entries, nested paths, PAX/GNU extensions, links, extra files, or duplicate entries are permitted. `templates.json` is not part of the package; it remains the ScalePrinter-managed installed-template catalog at `/templates.json`.
+- Archive basename and all member basenames MUST equal JSON `metadata.name`.
+- No directories, nested paths, extra or duplicate entries, links, PAX/GNU extensions or path traversal.
+- POSIX ustar; valid header checksums, regular-file entries, octal sizes, 512-byte padding and two zero end blocks.
+- `/templates.json` is not in the archive. It is ScalePrinter's automatically maintained installed-template registry.
+- Re-export may rebuild TAR headers, but the three member byte streams must be unchanged.
 
-TAR encoding is POSIX ustar. Each entry has a valid header checksum, octal size, regular-file type, zero padding to a 512-byte boundary, and the archive ends with two 512-byte zero blocks. Entry order is ZPL, PNG, JSON.
+Limits: archive 262,144 bytes; ZPL 4,096 bytes; PNG 196,608 bytes; JSON 4,096 bytes.
 
-## 2. JSON passport
+## 3. JSON passport
 
-The JSON file is UTF-8 JSON. V1 schema:
+Required top-level properties:
+- `format: "label-template"`
+- `package_format_version: 1` — package contract version.
+- `project_schema_version: <positive integer>` — independent LabelEditor project schema version.
+- `metadata.name`, `metadata.display_name`, `metadata.description`
+- `size.width_mm`, `size.height_mm`, `size.dpi`, `size.width_dots`, `size.height_dots`
+- `fields` — full FN1–FN6 definitions.
+- `editor.version`, `editor.encoding`, `editor.objects` — complete ordered editor model.
+- `integrity.algorithm: "sha256"` and SHA-256 digests for ZPL, PNG and JSON.
 
-```json
-{
-  "format": "label-template",
-  "version": 1,
-  "metadata": {
-    "name": "58x60_standard",
-    "display_name": "58×60 Стандарт",
-    "description": "Описание шаблона"
-  },
-  "size": {
-    "width_mm": 58,
-    "height_mm": 60,
-    "dpi": 203,
-    "width_dots": 464,
-    "height_dots": 480
-  },
-  "fields": [
-    {"id":"FN1","name":"Наименование","type":"text","required":true},
-    {"id":"FN2","name":"Вес","type":"weight","required":true},
-    {"id":"FN3","name":"Состав","type":"text","required":false},
-    {"id":"FN4","name":"Цена","type":"price","required":true},
-    {"id":"FN5","name":"Сумма","type":"sum","required":true},
-    {"id":"FN6","name":"Штрихкод","type":"ean13","required":true}
-  ],
-  "editor": {
-    "version": 1,
-    "encoding": "^CI33",
-    "objects": [
-      {
-        "id":"fn1","name":"Наименование","fn":"FN1",
-        "form":"PRODUCT_NAME","type":"text",
-        "x":10,"y":10,"w":444,"h":60,"font":20,"multiline":true
-      }
-    ]
-  }
-}
-```
+The project model must preserve stable object IDs, type, coordinates, dimensions, font/barcode/line settings, data bindings, object ordering and owning form. It must contain all information needed to reopen and continue editing; PNG must never be used to reconstruct project objects.
 
-The example shows the required structure and one representative object; `editor.objects` contains the complete ordered object list. Every object retains all properties required to reconstruct it in the editor, including its stable object id, type-specific properties, coordinates, dimensions, font/barcode/line settings, and owning ZPL form.
+`metadata.name` is the immutable technical ID (1–47 ASCII characters matching `[A-Za-z0-9_-]{1,47}`) and matches the archive/member basenames. Display name and description may change independently.
 
-### JSON rules
+The package format version and project schema version are independent:
+- ScalePrinter rejects an unsupported package format version.
+- A newer project schema version may be installed by ScalePrinter with a warning if package structure and print-critical data remain valid; ScalePrinter preserves the JSON without interpreting editor-owned additions.
+- LabelEditor must not silently open, downgrade or discard a project schema it cannot safely restore. It must report incompatibility rather than corrupt the project.
 
-- `format` MUST equal `label-template`; `version` MUST equal integer `1`.
-- `metadata.name` is the immutable technical identifier and package basename. V1 permits 1–47 ASCII letters, digits, underscore and hyphen only: `[A-Za-z0-9_-]{1,47}`.
-- `display_name` and `description` are presentation metadata. Changing them does not change the identifier.
-- `size` MUST include positive `width_mm`, `height_mm`, `dpi`, `width_dots`, and `height_dots`. Dots are authoritative for printer geometry; millimetres and DPI describe physical dimensions. Do not derive dots by rounding millimetres × DPI.
-- `fields` describes FN1–FN6 and their application meanings. FN1 belongs to `PRODUCT_NAME`; FN2–FN6 belong to `WORKING`.
-- `editor.version` identifies the editor-project schema independently from the package version. `editor.encoding` and the complete `editor.objects` array are required for editing.
-- Unknown JSON properties MUST be preserved by ScalePrinter byte-for-byte when retaining/exporting the passport. ScalePrinter interprets only fields it needs for catalog display, geometry and validation; it must not rewrite or normalize editor-owned data.
-- The separate editor project JSON remains supported. TAR JSON is also a complete editable project passport and must be sufficient to reopen and continue editing without the separate project file.
+## 4. SHA-256
 
-## 3. ZPL
+The JSON `integrity` object contains lowercase 64-character SHA-256 values:
+- ZPL digest: hash of exact raw ZPL bytes.
+- PNG digest: hash of exact raw PNG bytes.
+- JSON digest: hash of exact JSON bytes after replacing only the 64 characters of `integrity.json` with 64 ASCII zero characters. Generate the JSON with this zero placeholder, calculate the digest, then replace the placeholder with the lowercase digest. Verification performs the same masking over original bytes; it does not parse and reserialize JSON.
 
-The `.zpl` file contains exactly the two existing downloadable/storable form definitions:
+This rule provides a digest for all three members while retaining exactly three archive files and byte-preserving controller behavior. TAR header checksums are also required and are not a substitute for SHA-256.
 
-1. `PRODUCT_NAME.ZPL` — FN1 only.
-2. `WORKING.ZPL` — FN2–FN6 and all working-form graphics.
+## 5. ZPL, fields and preview
 
-The form definitions remain in one ZPL file. V1 retains `^PW`, `^LL`, `^CI33`, `^DFE:`, `^FO`, `^A0N`, `^TBN`, `^FN1`…`^FN6`, `^BY`, `^BEN`, `^GB`, `^FS`, and `^XZ` semantics compatible with the approved HD600 reference. Field commands are literal `^FN1` through `^FN6`, not a duplicated prefix.
+One ZPL member contains:
+- `PRODUCT_NAME.ZPL` — FN1.
+- `WORKING.ZPL` — FN2–FN6 and working-form graphics.
 
-ScalePrinter's established print transport is invariant: HPRT HD600 over TCP port 9100, the existing three-session sequence, send PRODUCT_NAME form, send WORKING form, then send the print command. FN meanings and command order MUST NOT change under this contract.
+Preserve the approved HPRT HD600 ZPL semantics, dimensions, `^CI33`, form ownership and FN1–FN6 mapping. The established controller print transport is invariant: TCP 9100, existing three-session exchange, PRODUCT_NAME form, WORKING form, then print command.
 
-## 4. PNG
+PNG is the catalogue preview only. It must be a valid PNG with dimensions matching `size.width_dots` × `size.height_dots`. LabelEditor tests must exercise the actual canvas generation path and validate CRCs and IDAT decompression.
 
-The `.png` file is a catalogue preview only. It is not used for printer output and is not a source for restoring editor objects. Restoration uses `metadata`, `size`, and `editor` from JSON. PNG must be a valid PNG image with dimensions equal to `size.width_dots` × `size.height_dots`.
+## 6. Validation outcomes
 
-## 5. Installation identity and compatibility
+Fatal package errors include malformed/ambiguous TAR structure, wrong/missing/extra members, unsafe or mismatched names, invalid package version, malformed required JSON, invalid geometry/fields, SHA-256 mismatch, invalid PNG, or missing/invalid ZPL forms and FN ownership. A fatal error prevents installation and leaves the previous installed template untouched.
 
-- `metadata.name` is the stable installed-template ID.
-- Reinstalling the same ID is a controlled replacement, not a second record.
-- A replacement is staged and validated before the active files/catalog are switched. Previous files and catalog data remain recoverable until the new state is committed.
-- Existing installed legacy ZPL templates remain usable. They are not converted into TAR templates, are not removed, and are not automatically migrated.
-- New templates are installed through TAR. Legacy loose-file upload may be retained only as a clearly separate compatibility path; it must not be mistaken for TAR installation.
-- ScalePrinter retains its existing `/templates.json` catalog path and manages the catalog itself.
+Warnings do not alter the package or authorize source modification. A future project schema may be installable/printable by ScalePrinter while not editable by an older LabelEditor. Unknown editor properties must be retained exactly.
 
-## 6. Round trip
+## 7. Controller storage behavior (consumer contract)
 
-ScalePrinter stores the original JSON passport unchanged alongside the installed ZPL and PNG. Export reconstructs the same three-file TAR package from those stored assets. LabelEditor opens the TAR, restores its JSON editor state, and allows further editing and re-export.
+ScalePrinter supports TAR V1 only. There is no standalone-ZPL compatibility path, automatic migration or second template model after this contract is implemented.
 
-## 7. Validation
+- `/templates.json` is maintained automatically by ScalePrinter; users never edit it.
+- Every registered template is one coherent three-file set with matching technical identity.
+- Install/replacement stages and verifies all three files before switching the registry. The previous complete set remains available until commit succeeds.
+- Deletion removes the registry entry before deleting assets.
+- Registry writes are protected against interrupted writes. After power loss/reset/restart the controller exposes the old or new complete set, never a mixed set.
+- On every ESP32 startup, ScalePrinter checks every registered template for all three files, readability, matching identity and applicable integrity. An incomplete template is unavailable; other templates continue working. Startup checking does not automatically delete files.
+- A separate explicit cleanup retains only complete valid registered TAR V1 sets and removes incomplete, orphaned, temporary and obsolete files. If the registry cannot be read or safely committed, cleanup aborts without deleting assets.
+- ScalePrinter never repairs or regenerates ZPL, PNG or JSON.
 
-A conforming implementation verifies archive structure, exact entry count/order/names, root-only regular files, ustar checksum and size fields, archive terminators, JSON UTF-8/schema/version, matching technical identifiers, positive dimensions, valid PNG signature/IHDR/dimensions, and both expected ZPL form definitions with correct FN assignments. Import must be bounded-memory/streaming and reject malformed or ambiguous archives without changing the installed template.
+The storage sequence should remain simple, bounded-memory and based on existing CT storage APIs. A complex persistent event/state history is not required.
 
-## 8. V1 reference geometry
+## 8. Round-trip and tests
 
-The initial LabelEditor UI profile is 58×60 mm, 203 dpi, 464×480 dots. The format itself supports other positive sizes and resolutions; adding size selection to the current editor UI is not part of V1.
+LabelEditor must generate a package accepted by ScalePrinter and reopen its exported package without loss of editor data. Test deterministic TAR layout, all three member hashes, JSON self-digest masking, project restoration, unknown-property preservation, schema compatibility and actual PNG generation/validation.
 
+The companion ScalePrinter implementation must test import/export byte identity, registry management, startup checks, explicit cleanup and power-loss fault injection for add/replace/delete/registry commit. Both Classic ESP32 and ESP32-C3 integration builds and physical printer acceptance are tracked separately.
 
-V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤196,608 bytes; JSON ≤4,096 bytes. The current editor and ScalePrinter importer enforce these limits. The editor's current canvas profile remains 464×480 dots.
+## 9. Current implementation status
 
-## Bounded V1 field constraints
-
-- `metadata.name` is 1–47 ASCII characters from `A-Z a-z 0-9 _ -`.
-- `display_name` and `description` are UTF-8 strings up to 255 bytes each.
-- `width_mm`, `height_mm` and `dpi` are positive integers up to 999; dot dimensions are positive integers up to 9,999.
-- `editor.objects` contains 6–16 objects. Each object has a unique ID and lies within the declared dot dimensions.
-- Dot dimensions must agree with the physical size and DPI after rounding (tolerance: ±1 dot).
-- Exactly one object is assigned to each FN1–FN6. FN1 belongs to `PRODUCT_NAME`; FN2–FN6 belong to `WORKING`.
-- V1 uses `^CI33`. Text objects include font size and multiline mode; barcode objects include module width; line objects include thickness.
-
-## Implementation status
-
-LabelEditor TAR V1 generation, opening and automated tests are implemented and pass on branch feature/tar-v1-contract (SHA 6d6b3fa52f2dd95f013bdaa8f78e92a0f4750858). A headless Chromium test runs the actual canvas.toBlob() path, verifies PNG chunk CRCs, inflates IDAT and checks 464×480 scanline geometry. ScalePrinter import/export is under PR #28; CT target builds and physical HPRT HD600 validation remain separate acceptance steps.
-
-
-## Planned consumer policy — single installed format and storage cleanup (agreed plan, not yet implemented)
-
-ScalePrinter's intended installed-template policy is **TAR V1 only**. This is a consumer-side policy; LabelEditor remains responsible for creating and editing portable projects. The current ScalePrinter feature branch still retains legacy standalone-ZPL compatibility, which is explicitly transitional and has not yet been removed.
-
-The agreed follow-up plan is:
-
-- ScalePrinter will maintain /templates.json automatically as its sole installed-template registry; it is not part of the TAR archive and is never manually maintained by the user.
-- On controller power-on/restart, ScalePrinter will check every registered TAR V1 template as a set of exactly three same-ID assets (.zpl, .png, .json). Incomplete or damaged sets are unavailable for normal template use; other valid templates remain usable.
-- A separate explicit cleanup operation will remove orphaned, temporary, obsolete and incomplete files, retaining only complete valid TAR V1 template sets registered in /templates.json. A startup consistency check must not turn into an automatic destructive cleanup.
-- Interrupted installation/replacement/removal will use a small staged-write/registry-commit/cleanup sequence and the existing recovery mechanism. Registry updates are automatic. If a registry write or validation fails, no destructive cleanup follows. The last committed complete template must remain recoverable across power loss or ESP32 restart.
-- ScalePrinter validates but does not modify any of the three editor-produced files. The original JSON bytes, including unknown future editor properties, are retained for export.
-- The next schema revision is planned to distinguish package-format version from editor-project schema version, separate fatal validation errors from warnings, and define SHA-256 integrity checks for package members.
-
-These are agreed roadmap items, not claims about current firmware behavior. Keep the shared contract documents synchronized when implementation begins.
+The existing LabelEditor TAR V1 implementation was built against an earlier draft of this contract. It must be updated and tested against the final shared requirements above before this contract is considered implemented. Do not infer implementation completion from documentation.
