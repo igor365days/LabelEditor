@@ -18,3 +18,9 @@ jobs:
         run: node --check editor.js
       - name: Test TAR V1 generation and ZPL contract
         run: node tests/tar_v1_contract.test.cjs
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: Validate real browser canvas PNG output
+        run: node tests/browser_png.test.cjs
