@@ -137,7 +137,7 @@ function sha256Hex(input){return [...sha256Bytes(input)].map(v=>v.toString(16).p
 function makePassportBytes(zplBytes,pngBytes){
  const passport=makeManifest();
  passport.integrity={algorithm:"sha256",zpl:sha256Hex(zplBytes),png:sha256Hex(pngBytes),json:"0".repeat(64)};
- let jsonText=JSON.stringify(passport,null,2);
+ let jsonText=JSON.stringify(passport); // Compact package JSON stays within the bounded 4 KiB controller parser limit.
  const placeholder='"json": "'+"0".repeat(64)+'"';
  if(!jsonText.includes(placeholder))throw Error("Не удалось сформировать JSON self-digest placeholder");
  const digest=sha256Hex(u8(jsonText));
