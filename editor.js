@@ -101,7 +101,7 @@ function tarHeader(name,size){
  const h=new Uint8Array(512);h.set(tarField(name,100),0);h.set(tarField("0000644",8),100);h.set(tarOctal(0,8),108);h.set(tarOctal(0,8),116);h.set(tarOctal(size,12),124);h.set(tarOctal(Math.floor(Date.now()/1000),12),136);h.set(u8("        "),148);h[156]=48;h.set(tarField("ustar",6),257);h.set(tarField("00",2),263);h.set(tarField("label-editor",32),265);h.set(tarField("label-editor",32),297);let sum=0;for(const x of h)sum+=x;h.set(u8(sum.toString(8).padStart(6,"0")+" \0"),148);return h;
 }
 function makeTar(files){const parts=[];for(const f of files){const data=f.data instanceof Uint8Array?f.data:u8(f.data);parts.push(tarHeader(f.name,data.length),data,padBytes(data.length));}parts.push(new Uint8Array(1024));let total=0;for(const p of parts)total+=p.length;const out=new Uint8Array(total);let pos=0;for(const p of parts){out.set(p,pos);pos+=p.length;}return out;}
-function makeManifest(){const fieldMap={FN1:{name:"Наименование",type:"text",required:true},FN2:{name:"Вес",type:"weight",required:true},FN3:{name:"Состав",type:"text",required:false},FN4:{name:"Цена",type:"price",required:true},FN5:{name:"Сумма",type:"sum",required:true},FN6:{name:"Штрихкод",type:"ean13",required:true}};return{format:"label-template",version:1,name:state.template.name,display_name:state.template.display_name,description:state.template.description,size:{width_mm:58,height_mm:60,dpi:203},fields:Object.entries(fieldMap).map(([id,v])=>({id,...v}))};}
+function makeManifest(){const fieldMap={FN1:{name:"Наименование",type:"text",required:true},FN2:{name:"Вес",type:"weight",required:true},FN3:{name:"Состав",type:"text",required:false},FN4:{name:"Цена",type:"price",required:true},FN5:{name:"Сумма",type:"sum",required:true},FN6:{name:"Штрихкод",type:"ean13",required:true}};return{format:"label-template",version:1,metadata:{name:state.template.name,display_name:state.template.display_name,description:state.template.description},size:{width_mm:58,height_mm:60,dpi:203,width_dots:state.width,height_dots:state.height},fields:Object.entries(fieldMap).map(([id,v])=>({id,...v})),editor:{version:1,encoding:state.encoding,objects:state.objects.map(o=>({...o}))}};}
 function canvasPreview(){
  const c=document.createElement("canvas");c.width=W;c.height=H;const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
  state.objects.forEach(o=>{
@@ -123,6 +123,39 @@ $("validateBtn").onclick=()=>{validate(true);renderValidation();};$("exportTarBt
 $("exportBtn").onclick=()=>{const v=validate(true);renderValidation();if(!v.ok){alert("Экспорт запрещён: сначала исправьте ошибки проверки.");return;}download("58x60_V1.ZPL",generateZPL());};
 $("newBtn").onclick=()=>{if(confirm("Создать новый шаблон на основе эталона V1?")){state={version:1,template:{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"},width:W,height:H,encoding:"^CI33",objects:structuredClone(DEFAULT_OBJECTS),sample:{...SAMPLE},selected:"fn3"};syncSamples();render();}};
 $("saveBtn").onclick=()=>download("58x60_V1_project.json",JSON.stringify(state,null,2),"application/json");$("openBtn").onclick=()=>$("fileInput").click();
-$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(r.result);if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;syncSamples();render();$("status").textContent="Проект открыт.";}catch(err){alert("Не удалось открыть проект: "+err.message);}};r.readAsText(f);e.target.value="";};
+function readTarV1(buffer){
+ const bytes=new Uint8Array(buffer),decoder=new TextDecoder("utf-8",{fatal:true}),entries=[];let offset=0,zeroBlocks=0;
+ const field=(h,start,length)=>{let end=start;while(end<start+length&&h[end]!==0)end++;return decoder.decode(h.subarray(start,end));};
+ const octal=(h,start,length)=>{const raw=field(h,start,length).trim().replace(/^\0+/,"");if(!raw)return 0;if(!/^[0-7]+$/.test(raw))throw Error("Некорректный TAR size");return parseInt(raw,8);};
+ while(offset+512<=bytes.length){
+  const h=bytes.subarray(offset,offset+512);if(h.every(v=>v===0)){zeroBlocks++;offset+=512;if(zeroBlocks===2)break;continue;}
+  if(zeroBlocks)throw Error("Некорректный конец TAR");
+  const expected=octal(h,148,8);let sum=0;for(let i=0;i<512;i++)sum+=i>=148&&i<156?32:h[i];if(sum!==expected)throw Error("Ошибка контрольной суммы TAR");
+  if(field(h,257,6)!=="ustar")throw Error("Поддерживается только POSIX ustar");
+  const name=field(h,0,100),prefix=field(h,345,155),fullName=prefix?prefix+"/"+name:name,type=h[156];
+  if(fullName.includes("/")||!name||!(type===0||type===48))throw Error("Недопустимый путь или тип TAR-записи");
+  const size=octal(h,124,12),dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
+  if(dataEnd>bytes.length||paddedEnd>bytes.length)throw Error("Обрезанный TAR-файл");
+  entries.push({name,data:bytes.slice(dataStart,dataEnd)});offset=paddedEnd;
+ }
+ if(zeroBlocks!==2||entries.length!==3||offset!==bytes.length)throw Error("TAR должен содержать ровно три файла и два завершающих блока");
+ return entries;
+}
+function restoreTarProject(buffer){
+ const entries=readTarV1(buffer),byName=new Map(entries.map(e=>[e.name,e]));
+ const jsonEntry=entries.find(e=>e.name.endsWith(".json")),zplEntry=entries.find(e=>e.name.endsWith(".zpl")),pngEntry=entries.find(e=>e.name.endsWith(".png"));
+ if(!jsonEntry||!zplEntry||!pngEntry)throw Error("Отсутствует обязательный файл TAR");
+ const passport=JSON.parse(decoderText(jsonEntry.data));
+ if(passport.format!=="label-template"||passport.version!==1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт");
+ const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]+$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
+ if(!passport.size.width_dots||!passport.size.height_dots||!passport.size.dpi)throw Error("В JSON отсутствуют размеры или DPI");
+ const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
+ const view=new DataView(png.buffer,png.byteOffset,png.byteLength);if(view.getUint32(16)!==passport.size.width_dots||view.getUint32(20)!==passport.size.height_dots)throw Error("Размер PNG не совпадает с паспортом");
+ const zpl=decoderText(zplEntry.data);if(!zpl.includes("^DFE:PRODUCT_NAME.ZPL")||!zpl.includes("^DFE:WORKING.ZPL"))throw Error("В ZPL отсутствуют обязательные формы");
+ for(let i=1;i<=6;i++)if(!zpl.includes("^FN"+i))throw Error("В ZPL отсутствует FN"+i);
+ const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE},selected:ed.objects[0]?.id||""};
+}
+function decoderText(data){return new TextDecoder("utf-8",{fatal:true}).decode(data);}
+$("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result);else{const x=JSON.parse(r.result);if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
 function syncSamples(){state.template=state.template||{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"};$("templateName").value=state.template.name||"";$("displayName").value=state.template.display_name||"";$("templateDescription").value=state.template.description||"";for(const [id,key] of [["sampleName","name"],["sampleComposition","composition"],["sampleWeight","weight"],["samplePrice","price"],["sampleSum","sum"],["sampleBarcode","barcode"]])$(id).value=state.sample[key]||"";}
 render();
