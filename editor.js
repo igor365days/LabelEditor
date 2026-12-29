@@ -109,11 +109,11 @@ function canvasPreview(){
   if(o.type==="text"){ctx.fillStyle="#111";ctx.font=`${o.font}px Arial`;const words=displayText(o).split(/\s+/);let line="",yy=o.y+o.font;for(const word of words){const test=line?line+" "+word:word;if(ctx.measureText(test).width>o.w&&line){ctx.fillText(line,o.x,yy);yy+=o.font*1.08;line=word;if(yy>o.y+o.h)break;}else line=test;}if(yy<=o.y+o.h)ctx.fillText(line,o.x,yy);}
   if(o.type==="barcode"){const b=eanBars(state.sample.barcode);if(!b)return;ctx.fillStyle="#111";for(let i=0;i<b.bits.length;i++)if(b.bits[i]==="1")ctx.fillRect(o.x+i*o.module,o.y,o.module,o.h);ctx.font="10px Arial";ctx.fillText(b.full,o.x,o.y+o.h+10);}
  });
- return new Promise(resolve=>c.toBlob(blob=>{const r=new FileReader();r.onload=()=>resolve(new Uint8Array(r.result));r.readAsArrayBuffer(blob);},"image/png"));
+ return new Promise((resolve,reject)=>c.toBlob(blob=>{if(!blob){reject(Error("Не удалось сформировать PNG"));return;}const r=new FileReader();r.onload=()=>{const data=new Uint8Array(r.result);if(data.length<24||data[0]!==137||data[1]!==80||data[2]!==78||data[3]!==71) return reject(Error("Сформирован некорректный PNG"));const v=new DataView(data.buffer,data.byteOffset,data.byteLength);if(v.getUint32(16)!==W||v.getUint32(20)!==H)return reject(Error("Размер PNG не совпадает с размером этикетки"));resolve(data);};r.onerror=()=>reject(Error("Ошибка чтения PNG"));r.readAsArrayBuffer(blob);},"image/png"));
 }
 async function exportTemplateTar(){
  const v=validate(true);renderValidation();if(!v.ok){alert("Экспорт запрещён: сначала исправьте ошибки проверки.");return;}
- const name=state.template.name.trim();if(!/^[A-Za-z0-9_-]+$/.test(name)){alert("Техническое имя должно содержать только латинские буквы, цифры, _ и -.");return;}
+ const name=state.template.name.trim();if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)){alert("Техническое имя: 1–48 латинских букв, цифр, _ или -.");return;}
  const png=await canvasPreview(),manifest=JSON.stringify(makeManifest(),null,2),tar=makeTar([{name:name+".zpl",data:u8(generateZPL())},{name:name+".png",data:png},{name:name+".json",data:u8(manifest)}]);download(name+".tar",tar);$("status").textContent="Создан шаблон "+name+".tar";
 }
 $("templateName").value=state.template.name;$("displayName").value=state.template.display_name;$("templateDescription").value=state.template.description;
@@ -142,13 +142,13 @@ function readTarV1(buffer){
  return entries;
 }
 function restoreTarProject(buffer){
- const entries=readTarV1(buffer),byName=new Map(entries.map(e=>[e.name,e]));
+ const entries=readTarV1(buffer);
  const jsonEntry=entries.find(e=>e.name.endsWith(".json")),zplEntry=entries.find(e=>e.name.endsWith(".zpl")),pngEntry=entries.find(e=>e.name.endsWith(".png"));
  if(!jsonEntry||!zplEntry||!pngEntry)throw Error("Отсутствует обязательный файл TAR");
  const passport=JSON.parse(decoderText(jsonEntry.data));
  if(passport.format!=="label-template"||passport.version!==1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт");
- const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]+$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
- if(!passport.size.width_dots||!passport.size.height_dots||!passport.size.dpi)throw Error("В JSON отсутствуют размеры или DPI");
+ const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
+ if(!(passport.size.width_mm>0&&passport.size.height_mm>0&&passport.size.dpi>0&&passport.size.width_dots>0&&passport.size.height_dots>0))throw Error("В JSON отсутствуют размеры или DPI");\n const fieldIds=(passport.fields||[]).map(x=>x.id);if(["FN1","FN2","FN3","FN4","FN5","FN6"].some(id=>!fieldIds.includes(id)))throw Error("В JSON отсутствует описание FN1–FN6");\n const objectIds=new Set();for(const o of passport.editor.objects){if(!o.id||objectIds.has(o.id)||!["PRODUCT_NAME","WORKING"].includes(o.form)||!["text","barcode","line-h","line-v"].includes(o.type)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.x<0||o.y<0||o.w<=0||o.h<=0||o.x+o.w>passport.size.width_dots||o.y+o.h>passport.size.height_dots)throw Error("Некорректный объект макета");objectIds.add(o.id);}
  const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
  const view=new DataView(png.buffer,png.byteOffset,png.byteLength);if(view.getUint32(16)!==passport.size.width_dots||view.getUint32(20)!==passport.size.height_dots)throw Error("Размер PNG не совпадает с паспортом");
  const zpl=decoderText(zplEntry.data);if(!zpl.includes("^DFE:PRODUCT_NAME.ZPL")||!zpl.includes("^DFE:WORKING.ZPL"))throw Error("В ZPL отсутствуют обязательные формы");
