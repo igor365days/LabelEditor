@@ -126,3 +126,146 @@ $("saveBtn").onclick=()=>download("58x60_V1_project.json",JSON.stringify(state,n
 $("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(r.result);if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;syncSamples();render();$("status").textContent="Проект открыт.";}catch(err){alert("Не удалось открыть проект: "+err.message);}};r.readAsText(f);e.target.value="";};
 function syncSamples(){state.template=state.template||{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"};$("templateName").value=state.template.name||"";$("displayName").value=state.template.display_name||"";$("templateDescription").value=state.template.description||"";for(const [id,key] of [["sampleName","name"],["sampleComposition","composition"],["sampleWeight","weight"],["samplePrice","price"],["sampleSum","sum"],["sampleBarcode","barcode"]])$(id).value=state.sample[key]||"";}
 render();
+
+
+/* Portable template package V1: canonical manifest and lossless TAR round-trip. */
+function makeManifest(){
+ const base=structuredClone(state.importedManifest||{});
+ const fieldMap=[
+  {id:"FN1",name:"Наименование",type:"text",required:true},
+  {id:"FN2",name:"Вес",type:"weight",required:true},
+  {id:"FN3",name:"Состав",type:"text",required:false},
+  {id:"FN4",name:"Цена",type:"price",required:true},
+  {id:"FN5",name:"Сумма",type:"sum",required:true},
+  {id:"FN6",name:"Штрихкод",type:"ean13",required:true}
+ ];
+ base.format="label-template";
+ base.version=1;
+ base.schema_version=1;
+ base.name=state.template.name;
+ base.display_name=state.template.display_name;
+ base.description=state.template.description;
+ base.size={...(base.size||{}),width_mm:58,height_mm:60,dpi:203,width_dots:W,height_dots:H};
+ base.fields=fieldMap.map(field=>{
+  const old=(base.fields||[]).find(x=>x.id===field.id);
+  return {...field,...(old||{}),...field};
+ });
+ base.editor={
+  ...(base.editor||{}),
+  canvas:{...((base.editor||{}).canvas||{}),width_dots:W,height_dots:H,unit:"dots"},
+  encoding:state.encoding,
+  objects:state.objects.map(o=>({...o})),
+  selected_object_id:state.selected||null
+ };
+ return base;
+}
+function readTarString(bytes,start,length){
+ let end=start;while(end<start+length&&bytes[end]!==0)end++;
+ return new TextDecoder().decode(bytes.subarray(start,end));
+}
+function readTarOctal(bytes,start,length){
+ const s=readTarString(bytes,start,length).trim().replace(/\0.*$/,"");
+ if(!s)return 0;
+ if(!/^[0-7]+$/.test(s))throw Error("Некорректное числовое поле TAR");
+ return parseInt(s,8);
+}
+function parseTemplateTar(input){
+ const bytes=input instanceof Uint8Array?input:new Uint8Array(input);
+ if(bytes.length<1536||bytes.length>4*1024*1024)throw Error("Недопустимый размер TAR");
+ const files=new Map();let offset=0,ended=false;
+ while(offset+512<=bytes.length){
+  const h=bytes.subarray(offset,offset+512);
+  if(h.every(v=>v===0)){ended=true;break;}
+  const stored=readTarOctal(h,148,8);let sum=0;
+  for(let i=0;i<512;i++)sum+=i>=148&&i<156?32:h[i];
+  if(sum!==stored)throw Error("Ошибка контрольной суммы заголовка TAR");
+  const name=readTarString(h,0,100),prefix=readTarString(h,345,155);
+  const full=prefix?prefix+"/"+name:name;
+  const size=readTarOctal(h,124,12),type=h[156];
+  if(full.includes("/")||full==="."||full===".."||!name)throw Error("В архиве разрешены только файлы в корне");
+  if(type!==0&&type!==48)throw Error("В архиве обнаружен неподдерживаемый тип записи");
+  if(size>2*1024*1024||offset+512+size>bytes.length)throw Error("Некорректный размер файла в TAR");
+  if(files.has(full))throw Error("Повторяющийся файл в TAR");
+  files.set(full,bytes.slice(offset+512,offset+512+size));
+  offset+=512+Math.ceil(size/512)*512;
+ }
+ if(!ended)throw Error("Отсутствует завершающий блок TAR");
+ if(files.size!==3)throw Error("TAR должен содержать ровно три файла");
+ return files;
+}
+function validatePng(bytes){
+ if(bytes.length<33||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error("PNG имеет неверную сигнатуру");
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ if(String.fromCharCode(...bytes.subarray(12,16))!=="IHDR")throw Error("В PNG отсутствует IHDR");
+ const width=view.getUint32(16),height=view.getUint32(20);
+ if(width!==W||height!==H)throw Error("Размер PNG должен быть 464×480");
+ return true;
+}
+function validatePackageFiles(files){
+ const jsonBytes=files.get(state.template.name+".json");
+ if(!jsonBytes)throw Error("JSON не найден");
+ const manifest=JSON.parse(new TextDecoder().decode(jsonBytes));
+ if(manifest.format!=="label-template"||manifest.version!==1||manifest.schema_version!==1)throw Error("Неподдерживаемая версия формата или схемы JSON");
+ if(!/^[A-Za-z0-9_-]+$/.test(manifest.name||""))throw Error("Недопустимое техническое имя шаблона");
+ const expected=[manifest.name+".zpl",manifest.name+".png",manifest.name+".json"];
+ if(files.size!==3||expected.some(n=>!files.has(n))||[...files.keys()].some(n=>!expected.includes(n)))throw Error("Имена файлов должны совпадать с name в JSON");
+ const size=manifest.size||{};
+ if(size.width_mm!==58||size.height_mm!==60||size.dpi!==203||size.width_dots!==W||size.height_dots!==H)throw Error("Неподдерживаемые размеры этикетки");
+ if(!manifest.editor||!Array.isArray(manifest.editor.objects))throw Error("В JSON отсутствует полное описание макета editor.objects");
+ const zpl=new TextDecoder().decode(files.get(manifest.name+".zpl"));
+ if(!zpl.includes("^DFE:PRODUCT_NAME.ZPL")||!zpl.includes("^DFE:WORKING.ZPL"))throw Error("В ZPL должны присутствовать обе формы");
+ for(let i=1;i<=6;i++)if(!zpl.includes("^FN"+i))throw Error("В ZPL отсутствует FN"+i);
+ validatePng(files.get(manifest.name+".png"));
+ return manifest;
+}
+function restoreManifest(manifest){
+ const canvas=manifest.editor.canvas||{};
+ if(canvas.width_dots!==W||canvas.height_dots!==H)throw Error("Неподдерживаемый размер макета");
+ if(!Array.isArray(manifest.editor.objects)||!manifest.editor.objects.length)throw Error("Макет не содержит объектов");
+ const objects=manifest.editor.objects.map(o=>({...o}));
+ const allowed=new Set(["text","barcode","line-h","line-v"]);
+ for(const o of objects){
+  if(!o.id||!allowed.has(o.type)||![o.x,o.y,o.w,o.h].every(Number.isFinite))throw Error("Некорректный объект макета");
+  if(o.x<0||o.y<0||o.w<=0||o.h<=0||o.x+o.w>W||o.y+o.h>H)throw Error("Объект выходит за границы этикетки");
+  if(o.form!=="PRODUCT_NAME"&&o.form!=="WORKING")throw Error("Не задана форма объекта");
+ }
+ state={
+  version:1,
+  template:{name:manifest.name,display_name:manifest.display_name||manifest.name,description:manifest.description||""},
+  width:W,height:H,encoding:manifest.editor.encoding||"^CI33",
+  objects,sample:{...SAMPLE},selected:manifest.editor.selected_object_id||objects[0].id,
+  importedManifest:structuredClone(manifest)
+ };
+ syncSamples();render();
+}
+async function importTemplateTar(buffer){
+ const files=parseTemplateTar(buffer);
+ const jsonEntry=[...files.entries()].find(([n])=>n.endsWith(".json"));
+ if(!jsonEntry)throw Error("JSON не найден");
+ const manifest=JSON.parse(new TextDecoder().decode(jsonEntry[1]));
+ const expectedName=manifest.name;
+ if(!expectedName)throw Error("В JSON отсутствует name");
+ const expected=[expectedName+".zpl",expectedName+".png",expectedName+".json"];
+ if(files.size!==3||expected.some(n=>!files.has(n))||[...files.keys()].some(n=>!expected.includes(n)))throw Error("Состав TAR не соответствует имени шаблона");
+ validatePackageFiles(files);
+ restoreManifest(manifest);
+ $("status").textContent="TAR-пакет "+manifest.name+" успешно открыт.";
+}
+const previousProjectInputHandler=$("fileInput").onchange;
+$("fileInput").accept=".tar,.json,application/x-tar,application/json";
+$("fileInput").onchange=async e=>{
+ const f=e.target.files&&e.target.files[0];if(!f)return;
+ try{
+  if(/\.tar$/i.test(f.name))await importTemplateTar(await f.arrayBuffer());
+  else{
+   const x=JSON.parse(await f.text());
+   if(x.format==="label-template")restoreManifest(x);
+   else{
+    if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер проекта");
+    state=x;state.importedManifest=null;syncSamples();render();
+   }
+   $("status").textContent="Проект открыт.";
+  }
+ }catch(err){alert("Не удалось открыть файл: "+err.message);}
+ finally{e.target.value="";}
+};
