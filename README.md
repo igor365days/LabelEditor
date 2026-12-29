@@ -37,7 +37,7 @@
 └── 58x60_standard.json
 ```
 
-Базовое имя всех файлов совпадает с `metadata.name` в JSON. JSON содержит метаданные, размер в мм/dots и DPI, FN1–FN6 и полный `editor.objects` с геометрией, параметрами объектов и привязкой к ZPL-формам. PNG — только превью каталога. `templates.json` в архив не входит: это индекс установленных шаблонов, которым управляет ScalePrinter. Полная спецификация: [`docs/TEMPLATE_FORMAT.md`](docs/TEMPLATE_FORMAT.md).
+Базовое имя архива и всех файлов совпадает с `metadata.name` в JSON. JSON содержит независимые `package_format_version` и `project_schema_version`, метаданные, размер в мм/dots и DPI, FN1–FN6, полный `editor.objects`, а также SHA-256 всех трёх файлов. Для JSON применяется согласованное правило self-digest с маскированием собственного значения. Неизвестные свойства проекта сохраняются при открытии и повторном экспорте. PNG — только превью каталога. `templates.json` в архив не входит: это индекс установленных шаблонов, которым управляет ScalePrinter. Полная спецификация: [`docs/TEMPLATE_FORMAT.md`](docs/TEMPLATE_FORMAT.md).
 
 ## Границы ответственности
 
