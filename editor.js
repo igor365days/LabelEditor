@@ -194,11 +194,29 @@ function parseTemplateTar(input){
  if(files.size!==3)throw Error("TAR должен содержать ровно три файла");
  return files;
 }
+function pngCrc32(bytes){
+ let crc=0xffffffff;
+ for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+ return (crc^0xffffffff)>>>0;
+}
 function validatePng(bytes){
- if(bytes.length<33||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error("PNG имеет неверную сигнатуру");
+ if(bytes.length<45||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error("PNG имеет неверную сигнатуру");
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
- if(String.fromCharCode(...bytes.subarray(12,16))!=="IHDR")throw Error("В PNG отсутствует IHDR");
- const width=view.getUint32(16),height=view.getUint32(20);
+ let offset=8,width=0,height=0,seenHeader=false,seenEnd=false,seenData=false;
+ while(offset+12<=bytes.length){
+  const length=view.getUint32(offset);
+  const end=offset+8+length;
+  if(end+4>bytes.length)throw Error("PNG содержит усечённый блок");
+  const type=String.fromCharCode(...bytes.subarray(offset+4,offset+8));
+  if(pngCrc32(bytes.subarray(offset+4,end))!==view.getUint32(end))throw Error("Ошибка CRC в PNG: "+type);
+  if(type==="IHDR"){
+   if(seenHeader||length!==13)throw Error("Некорректный IHDR");
+   width=view.getUint32(offset+8);height=view.getUint32(offset+12);seenHeader=true;
+  }else if(type==="IDAT")seenData=true;
+  else if(type==="IEND"){if(length!==0)throw Error("Некорректный IEND");seenEnd=true;offset=end+4;break;}
+  offset=end+4;
+ }
+ if(!seenHeader||!seenData||!seenEnd||offset!==bytes.length)throw Error("Неполная структура PNG");
  if(width!==W||height!==H)throw Error("Размер PNG должен быть 464×480");
  return true;
 }
