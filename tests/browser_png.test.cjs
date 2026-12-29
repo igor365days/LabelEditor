@@ -60,10 +60,10 @@ function crc32(bytes) {
     assert.ok(idat.length > 0, "PNG IDAT data is required");
     assert.equal(sawEnd, true);
 
-    const channels = colorType === 6 ? 4 : 3;
     const decoded = zlib.inflateSync(Buffer.concat(idat));
-    assert.equal(decoded.length, height * (1 + width * channels));
-    for (let y = 0; y < height; y++) assert(decoded[y * (1 + width * channels)] <= 4);
+    const rowBytes = Math.ceil(width / 8);
+    assert.equal(decoded.length, height * (1 + rowBytes));
+    for (let y = 0; y < height; y++) assert.equal(decoded[y * (1 + rowBytes)], 0, "PNG rows must use filter 0");
     process.stdout.write("Browser canvas PNG generation passed: 464x480, valid CRCs and zlib image data.\n");
   } finally {
     await browser.close();
