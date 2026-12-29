@@ -146,10 +146,13 @@ vm.runInNewContext(source.slice(shaStart, shaEnd) +
 vm.runInNewContext(source.slice(openStart, openEnd) +
   "\nthis.openApi={readTarV1,restoreTarProject};", openContext);
 const restored = openContext.openApi.restoreTarProject(archive.buffer);
+assert.throws(() => openContext.openApi.restoreTarProject(archive.buffer, "wrong-name.tar"), /Имя TAR-архива/);
 assert.equal(restored.template.name, "58x60_standard");
 assert.equal(restored.width, 464);
 assert.equal(restored.height, 480);
 assert.equal(restored.objects.length, state.objects.length);
+assert.equal(restored.sample.name, state.sample.name);
+assert.equal(restored.sample.barcode, state.sample.barcode);
 assert.equal(restored.passport.future_top_level, "keep");
 assert.equal(restored.passport.metadata.future_metadata, "keep");
 assert.equal(restored.passport.editor.future_editor, "keep");
@@ -179,6 +182,14 @@ const damagedArchive = makeTar([
   { name: entries[2].name, data: entries[2].data }
 ]);
 assert.throws(() => openContext.openApi.restoreTarProject(damagedArchive.buffer), /SHA-256 не совпадает/);
+const damagedJson = new Uint8Array(entries[2].data);
+damagedJson[damagedJson.length - 3] ^= 1;
+const damagedJsonArchive = makeTar([
+  { name: entries[0].name, data: entries[0].data },
+  { name: entries[1].name, data: entries[1].data },
+  { name: entries[2].name, data: damagedJson }
+]);
+assert.throws(() => openContext.openApi.restoreTarProject(damagedJsonArchive.buffer), /JSON self-digest/);
 assert.deepEqual(makeTar([
   { name: "58x60_standard.zpl", data: new TextEncoder().encode(zpl) },
   { name: "58x60_standard.png", data: pngFixture },
