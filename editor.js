@@ -124,7 +124,7 @@ $("exportBtn").onclick=()=>{const v=validate(true);renderValidation();if(!v.ok){
 $("newBtn").onclick=()=>{if(confirm("Создать новый шаблон на основе эталона V1?")){state={version:1,template:{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"},width:W,height:H,encoding:"^CI33",objects:structuredClone(DEFAULT_OBJECTS),sample:{...SAMPLE},selected:"fn3"};syncSamples();render();}};
 $("saveBtn").onclick=()=>download("58x60_V1_project.json",JSON.stringify(state,null,2),"application/json");$("openBtn").onclick=()=>$("fileInput").click();
 function readTarV1(buffer){
- const bytes=new Uint8Array(buffer),decoder=new TextDecoder("utf-8",{fatal:true}),entries=[];let offset=0,zeroBlocks=0;
+ const bytes=new Uint8Array(buffer),decoder=new TextDecoder("utf-8",{fatal:true}),entries=[];if(bytes.length>262144)throw Error("TAR превышает допустимый размер");let offset=0,zeroBlocks=0;
  const field=(h,start,length)=>{let end=start;while(end<start+length&&h[end]!==0)end++;return decoder.decode(h.subarray(start,end));};
  const octal=(h,start,length)=>{const raw=field(h,start,length).trim().replace(/^\0+/,"");if(!raw)return 0;if(!/^[0-7]+$/.test(raw))throw Error("Некорректный TAR size");return parseInt(raw,8);};
  while(offset+512<=bytes.length){
@@ -134,8 +134,9 @@ function readTarV1(buffer){
   if(field(h,257,6)!=="ustar")throw Error("Поддерживается только POSIX ustar");
   const name=field(h,0,100),prefix=field(h,345,155),fullName=prefix?prefix+"/"+name:name,type=h[156];
   if(fullName.includes("/")||!name||!(type===0||type===48))throw Error("Недопустимый путь или тип TAR-записи");
-  const size=octal(h,124,12),dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
-  if(dataEnd>bytes.length||paddedEnd>bytes.length)throw Error("Обрезанный TAR-файл");
+  const size=octal(h,124,12),limit=name.endsWith(".zpl")?4096:name.endsWith(".png")?65536:4096,dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
+  if(size<=0||size>limit||dataEnd>bytes.length||paddedEnd>bytes.length)throw Error("Обрезанный или слишком большой TAR-файл");
+  for(let p=dataEnd;p<paddedEnd;p++)if(bytes[p]!==0)throw Error("Некорректное заполнение TAR");
   entries.push({name,data:bytes.slice(dataStart,dataEnd)});offset=paddedEnd;
  }
  if(zeroBlocks!==2||entries.length!==3||offset!==bytes.length)throw Error("TAR должен содержать ровно три файла и два завершающих блока");
@@ -148,7 +149,7 @@ function restoreTarProject(buffer){
  const passport=JSON.parse(decoderText(jsonEntry.data));
  if(passport.format!=="label-template"||passport.version!==1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт");
  const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]{1,47}$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
- if(!(passport.size.width_mm>0&&passport.size.height_mm>0&&passport.size.dpi>0&&passport.size.width_dots>0&&passport.size.height_dots>0))throw Error("В JSON отсутствуют размеры или DPI");
+ if(!(passport.size.width_mm>0&&passport.size.height_mm>0&&passport.size.dpi>0&&passport.size.width_dots>0&&passport.size.height_dots>0))throw Error("В JSON отсутствуют размеры или DPI");\n if(passport.size.width_dots!==W||passport.size.height_dots!==H)throw Error("Эта версия редактора поддерживает редактирование только 464×480 dots");
  const fieldIds=(passport.fields||[]).map(x=>x.id);if(["FN1","FN2","FN3","FN4","FN5","FN6"].some(id=>!fieldIds.includes(id)))throw Error("В JSON отсутствует описание FN1–FN6");
  const objectIds=new Set();for(const o of passport.editor.objects){if(!o.id||objectIds.has(o.id)||!["PRODUCT_NAME","WORKING"].includes(o.form)||!["text","barcode","line-h","line-v"].includes(o.type)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.x<0||o.y<0||o.w<=0||o.h<=0||o.x+o.w>passport.size.width_dots||o.y+o.h>passport.size.height_dots)throw Error("Некорректный объект макета");objectIds.add(o.id);}
  const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
