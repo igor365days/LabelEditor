@@ -109,3 +109,6 @@ A conforming implementation verifies archive structure, exact entry count/order/
 ## 8. V1 reference geometry
 
 The initial LabelEditor UI profile is 58×60 mm, 203 dpi, 464×480 dots. The format itself supports other positive sizes and resolutions; adding size selection to the current editor UI is not part of V1.
+
+
+V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤196,608 bytes; JSON ≤4,096 bytes. The current editor and ScalePrinter importer enforce these limits. The editor's current canvas profile remains 464×480 dots.
