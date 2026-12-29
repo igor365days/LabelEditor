@@ -121,3 +121,7 @@ V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤
 - `editor.objects` contains 6–16 objects. Each object has a unique ID and lies within the declared dot dimensions.
 - Exactly one object is assigned to each FN1–FN6. FN1 belongs to `PRODUCT_NAME`; FN2–FN6 belong to `WORKING`.
 - V1 uses `^CI33`. Text objects include font size and multiline mode; barcode objects include module width; line objects include thickness.
+
+## Implementation status
+
+LabelEditor TAR V1 generation, opening and automated tests are implemented and pass on branch feature/tar-v1-contract (SHA bd539fedb4c3537e0b7a5dc093bac7998e96371f). ScalePrinter import/export is under PR #28; CT target builds and physical HPRT HD600 validation remain separate acceptance steps.
