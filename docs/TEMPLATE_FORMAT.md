@@ -66,7 +66,7 @@ The example shows the required structure and one representative object; `editor.
 ### JSON rules
 
 - `format` MUST equal `label-template`; `version` MUST equal integer `1`.
-- `metadata.name` is the immutable technical identifier and package basename. V1 permits ASCII letters, digits, underscore and hyphen only: `[A-Za-z0-9_-]+`.
+- `metadata.name` is the immutable technical identifier and package basename. V1 permits 1–48 ASCII letters, digits, underscore and hyphen only: `[A-Za-z0-9_-]{1,48}`.
 - `display_name` and `description` are presentation metadata. Changing them does not change the identifier.
 - `size` MUST include positive `width_mm`, `height_mm`, `dpi`, `width_dots`, and `height_dots`. Dots are authoritative for printer geometry; millimetres and DPI describe physical dimensions. Do not derive dots by rounding millimetres × DPI.
 - `fields` describes FN1–FN6 and their application meanings. FN1 belongs to `PRODUCT_NAME`; FN2–FN6 belong to `WORKING`.
