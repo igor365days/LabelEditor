@@ -88,8 +88,8 @@ function zplText(o){return `^FO${o.x},${o.y}\n^A0N,${o.font},${o.font}\n^TBN,${o
 function zplLine(o){return o.type==="line-h"?`^FO${o.x},${o.y}\n^GB${o.w},0,${o.thickness}\n^FS\n`:`^FO${o.x},${o.y}\n^GB0,${o.h},${o.thickness}\n^FS\n`;}
 function zplBarcode(o){return `^FO${o.x},${o.y}\n^BY${o.module},2,${o.h}\n^BEN,${o.h},Y,N\n^FN6\n^FS\n`;}
 function generateZPL(){
- const product=state.objects.filter(o=>o.form==="PRODUCT_NAME").map(o=>o.type==="text"?zplText(o):"").join("");
- const working=state.objects.filter(o=>o.form==="WORKING").map(o=>o.type==="text"?zplText(o):o.type==="barcode"?zplBarcode(o):zplLine(o)).join("");
+ const product=state.objects.filter(o=>o.form==="PRODUCT_NAME").map(o=>o.type==="text"?zplText(o):"").join("\n");
+ const working=state.objects.filter(o=>o.form==="WORKING").map(o=>o.type==="text"?zplText(o):o.type==="barcode"?zplBarcode(o):zplLine(o)).join("\n");
  return zplHeader("PRODUCT_NAME")+product+"\n^XZ\n\n"+zplHeader("WORKING")+working+"\n^XZ\n";
 }
 function download(name,data,type="application/octet-stream"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
