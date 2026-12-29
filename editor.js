@@ -187,6 +187,7 @@ function readTarV1(buffer){
   const expected=octal(h,148,8);let sum=0;for(let i=0;i<512;i++)sum+=i>=148&&i<156?32:h[i];if(sum!==expected)throw Error("Ошибка контрольной суммы TAR");
   if(field(h,257,6)!=="ustar")throw Error("Поддерживается только POSIX ustar");
   const name=field(h,0,100),prefix=field(h,345,155),fullName=prefix?prefix+"/"+name:name,type=h[156];
+  if(entries.some(entry=>entry.name===name))throw Error("Повторяющийся файл TAR");
   if(fullName.includes("/")||!name||!(type===0||type===48))throw Error("Недопустимый путь или тип TAR-записи");
   const size=octal(h,124,12),limit=name.endsWith(".zpl")?4096:name.endsWith(".png")?196608:4096,dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
   if(size<=0||size>limit||dataEnd>bytes.length||paddedEnd>bytes.length)throw Error("Обрезанный или слишком большой TAR-файл");
@@ -195,6 +196,24 @@ function readTarV1(buffer){
  }
  if(zeroBlocks!==2||entries.length!==3||offset!==bytes.length)throw Error("TAR должен содержать ровно три файла и два завершающих блока");
  return entries;
+}
+function pngCrc32(bytes){
+ let crc=0xffffffff;for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return(crc^0xffffffff)>>>0;
+}
+function validatePngV1(bytes,width,height){
+ if(bytes.length<45||[137,80,78,71,13,10,26,10].some((v,i)=>bytes[i]!==v))throw Error("Некорректная сигнатура PNG");
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let offset=8,header=false,data=false,end=false;
+ while(offset+12<=bytes.length){
+  const length=view.getUint32(offset),chunkEnd=offset+8+length;if(chunkEnd+4>bytes.length)throw Error("Обрезанный блок PNG");
+  const type=String.fromCharCode(...bytes.subarray(offset+4,offset+8));
+  if(pngCrc32(bytes.subarray(offset+4,chunkEnd))!==view.getUint32(chunkEnd))throw Error("Ошибка CRC PNG: "+type);
+  if(type==="IHDR"){if(header||length!==13)throw Error("Некорректный IHDR");if(view.getUint32(offset+8)!==width||view.getUint32(offset+12)!==height)throw Error("Размер PNG не совпадает с паспортом");header=true;}
+  else if(type==="IDAT")data=true;
+  else if(type==="IEND"){if(length!==0)throw Error("Некорректный IEND");end=true;offset=chunkEnd+4;break;}
+  offset=chunkEnd+4;
+ }
+ if(!header||!data||!end||offset!==bytes.length)throw Error("Неполная структура PNG");
+ return true;
 }
 function restoreTarProject(buffer){
  const entries=readTarV1(buffer);
@@ -218,8 +237,7 @@ function restoreTarProject(buffer){
   if(o.fn){const expected=o.fn==="FN1"?"PRODUCT_NAME":"WORKING";if(o.form!==expected)throw Error("Неверная принадлежность FN к ZPL-форме");seenFns.add(o.fn);}
  }
  if(seenFns.size!==6)throw Error("В макете должны присутствовать FN1–FN6 ровно по одному разу");
- const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
- const view=new DataView(png.buffer,png.byteOffset,png.byteLength);if(view.getUint32(16)!==passport.size.width_dots||view.getUint32(20)!==passport.size.height_dots)throw Error("Размер PNG не совпадает с паспортом");
+ const png=pngEntry.data;validatePngV1(png,passport.size.width_dots,passport.size.height_dots);
  const zpl=decoderText(zplEntry.data),productStart=zpl.indexOf("^DFE:PRODUCT_NAME.ZPL"),workingStart=zpl.indexOf("^DFE:WORKING.ZPL"),productEnd=zpl.indexOf("^XZ",productStart),workingEnd=zpl.indexOf("^XZ",workingStart);if(productStart<0||workingStart<0||productEnd<0||workingEnd<0||productStart>=workingStart)throw Error("В ZPL отсутствуют обязательные формы");
  const productForm=zpl.slice(productStart,productEnd),workingForm=zpl.slice(workingStart,workingEnd),productHeader=zpl.slice(0,productStart),workingHeader=zpl.slice(productEnd+3,workingStart);if(!productForm.includes("^FN1")||/\^FN[2-6]/.test(productForm)||workingForm.includes("^FN1"))throw Error("Неверное распределение FN по формам");for(let i=2;i<=6;i++)if(!workingForm.includes("^FN"+i))throw Error("В форме WORKING отсутствует FN"+i);
  for(const header of [productHeader,workingHeader])if(!header.includes("^CI33")||!header.includes("^PW"+passport.size.width_dots)||!header.includes("^LL"+passport.size.height_dots))throw Error("Параметры ZPL не соответствуют паспорту");
@@ -227,7 +245,7 @@ function restoreTarProject(buffer){
  return restorePassportModel(passport);
 }
 function decoderText(data){return new TextDecoder("utf-8",{fatal:true}).decode(data);}
-function restoreTarProjectFromPassport(passport){const z=u8(generateZPL()),p=new Uint8Array(0);return restorePassportModel(passport);}
+function restoreTarProjectFromPassport(passport){if(passport.format!=="label-template"||passport.package_format_version!==1||passport.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");return restorePassportModel(passport);}
 function restorePassportModel(passport){const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE},selected:ed.objects[0]?.id||"",passport:structuredClone(passport)};}
 $("fileInput").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{if(f.name.toLowerCase().endsWith(".tar"))state=restoreTarProject(r.result);else{const x=JSON.parse(r.result);if(x.format==="label-template"){if(x.project_schema_version>1)throw Error("Проект создан более новой версией схемы. Обновите LabelEditor; исходный файл не изменён.");if(x.package_format_version!==1||x.project_schema_version!==1)throw Error("Неподдерживаемая версия формата/схемы");state=restoreTarProjectFromPassport(x);}else{if(x.width!==W||x.height!==H)throw Error("Неподдерживаемый размер");state=x;}}syncSamples();render();$("status").textContent="Проект открыт."; }catch(err){alert("Не удалось открыть проект: "+err.message);} };if(f.name.toLowerCase().endsWith(".tar"))r.readAsArrayBuffer(f);else r.readAsText(f);e.target.value="";};
 function syncSamples(){state.template=state.template||{name:"58x60_standard",display_name:"58×60 Стандарт",description:"Стандартная этикетка 58×60 мм для весового товара"};$("templateName").value=state.template.name||"";$("displayName").value=state.template.display_name||"";$("templateDescription").value=state.template.description||"";for(const [id,key] of [["sampleName","name"],["sampleComposition","composition"],["sampleWeight","weight"],["samplePrice","price"],["sampleSum","sum"],["sampleBarcode","barcode"]])$(id).value=state.sample[key]||"";}
