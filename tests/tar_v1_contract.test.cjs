@@ -70,9 +70,9 @@ assert.deepEqual(JSON.parse(JSON.stringify(passport.size)), {
   width_mm: 58, height_mm: 60, dpi: 203, width_dots: 464, height_dots: 480
 });
 assert.equal(passport.metadata.name, "58x60_standard");
-assert.deepEqual(passport.fields.map(field => field.id), ["FN1","FN2","FN3","FN4","FN5","FN6"]);
+assert.deepEqual(JSON.parse(JSON.stringify(passport.fields.map(field => field.id))), ["FN1","FN2","FN3","FN4","FN5","FN6"]);
 assert.equal(passport.editor.objects.length, state.objects.length);
-assert.deepEqual(passport.editor.objects.map(object => object.form), state.objects.map(object => object.form));
+assert.deepEqual(JSON.parse(JSON.stringify(passport.editor.objects.map(object => object.form))), state.objects.map(object => object.form));
 
 const pngFixture = Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,208,0,0,1,224]);
 const archive = makeTar([
