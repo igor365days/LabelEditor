@@ -134,7 +134,7 @@ function readTarV1(buffer){
   if(field(h,257,6)!=="ustar")throw Error("Поддерживается только POSIX ustar");
   const name=field(h,0,100),prefix=field(h,345,155),fullName=prefix?prefix+"/"+name:name,type=h[156];
   if(fullName.includes("/")||!name||!(type===0||type===48))throw Error("Недопустимый путь или тип TAR-записи");
-  const size=octal(h,124,12),limit=name.endsWith(".zpl")?4096:name.endsWith(".png")?65536:4096,dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
+  const size=octal(h,124,12),limit=name.endsWith(".zpl")?4096:name.endsWith(".png")?196608:4096,dataStart=offset+512,dataEnd=dataStart+size,paddedEnd=dataStart+Math.ceil(size/512)*512;
   if(size<=0||size>limit||dataEnd>bytes.length||paddedEnd>bytes.length)throw Error("Обрезанный или слишком большой TAR-файл");
   for(let p=dataEnd;p<paddedEnd;p++)if(bytes[p]!==0)throw Error("Некорректное заполнение TAR");
   entries.push({name,data:bytes.slice(dataStart,dataEnd)});offset=paddedEnd;
