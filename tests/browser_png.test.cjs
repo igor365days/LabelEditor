@@ -55,8 +55,8 @@ function crc32(bytes) {
     assert.equal(offset, png.length, "no trailing PNG data");
     assert.equal(width, 464);
     assert.equal(height, 480);
-    assert.equal(bitDepth, 8);
-    assert.ok(colorType === 2 || colorType === 6, "RGB or RGBA canvas PNG expected");
+    assert.equal(bitDepth, 1, "PNG must be 1-bit");
+    assert.equal(colorType, 0, "PNG must be grayscale with no color/alpha channels");
     assert.ok(idat.length > 0, "PNG IDAT data is required");
     assert.equal(sawEnd, true);
 
