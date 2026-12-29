@@ -125,4 +125,4 @@ V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤
 
 ## Implementation status
 
-LabelEditor TAR V1 generation, opening and automated tests are implemented and pass on branch feature/tar-v1-contract (SHA 048fbdd0cc2095eb7948cd22b36101ba7c49c8ac). ScalePrinter import/export is under PR #28; CT target builds and physical HPRT HD600 validation remain separate acceptance steps.
+LabelEditor TAR V1 generation, opening and automated tests are implemented and pass on branch feature/tar-v1-contract (SHA 6d6b3fa52f2dd95f013bdaa8f78e92a0f4750858). A headless Chromium test runs the actual canvas.toBlob() path, verifies PNG chunk CRCs, inflates IDAT and checks 464×480 scanline geometry. ScalePrinter import/export is under PR #28; CT target builds and physical HPRT HD600 validation remain separate acceptance steps.
