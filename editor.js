@@ -142,6 +142,7 @@ function makePassportBytes(zplBytes,pngBytes){
  if(!jsonText.includes(placeholder))throw Error("Не удалось сформировать JSON self-digest placeholder");
  const digest=sha256Hex(u8(jsonText));
  jsonText=jsonText.replace(placeholder,'"json": "'+digest+'"');
+ passport.integrity.json=digest;
  return {passport,jsonText,jsonBytes:u8(jsonText)};
 }
 function verifyPassportIntegrity(passport,jsonBytes,zplBytes,pngBytes){
