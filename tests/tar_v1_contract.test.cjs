@@ -69,6 +69,7 @@ assert.ok(zpl.indexOf("^DFE:PRODUCT_NAME.ZPL") < zpl.indexOf("^DFE:WORKING.ZPL")
 assert.ok(zpl.includes("^PW464") && zpl.includes("^LL480") && zpl.includes("^CI33"));
 assert.ok(zpl.includes("^TBN") && zpl.includes("^BEN"));
 const referenceZpl = fs.readFileSync("58x60_V1_initial.ZPL", "utf8");
+assert.equal(zpl, referenceZpl, "generated ZPL must remain byte-identical to the approved reference");
 for (const command of ["^DFE:PRODUCT_NAME.ZPL","^DFE:WORKING.ZPL","^PW464","^LL480","^CI33","^TBN","^BEN","^FN1","^FN2","^FN3","^FN4","^FN5","^FN6"])
   assert.ok(referenceZpl.includes(command), "reference ZPL command " + command);
 
