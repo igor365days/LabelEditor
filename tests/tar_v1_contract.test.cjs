@@ -57,8 +57,8 @@ function inspectTar(bytes) {
 }
 
 const zpl = generateZPL();
-assert.match(zpl, /\\^DFE:PRODUCT_NAME\\.ZPL/);
-assert.match(zpl, /\\^DFE:WORKING\\.ZPL/);
+assert.match(zpl, /\^DFE:PRODUCT_NAME\.ZPL/);
+assert.match(zpl, /\^DFE:WORKING\.ZPL/);
 for (let i = 1; i <= 6; i++) assert.ok(zpl.includes("^FN" + i), "FN" + i);
 assert.ok(!zpl.includes("^FNFN"), "FN prefix must not be duplicated");
 assert.ok(zpl.indexOf("^DFE:PRODUCT_NAME.ZPL") < zpl.indexOf("^DFE:WORKING.ZPL"));
