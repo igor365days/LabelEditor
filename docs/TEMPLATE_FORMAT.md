@@ -126,3 +126,19 @@ V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤
 ## Implementation status
 
 LabelEditor TAR V1 generation, opening and automated tests are implemented and pass on branch feature/tar-v1-contract (SHA 6d6b3fa52f2dd95f013bdaa8f78e92a0f4750858). A headless Chromium test runs the actual canvas.toBlob() path, verifies PNG chunk CRCs, inflates IDAT and checks 464×480 scanline geometry. ScalePrinter import/export is under PR #28; CT target builds and physical HPRT HD600 validation remain separate acceptance steps.
+
+
+## Planned consumer policy — single installed format and storage cleanup (agreed plan, not yet implemented)
+
+ScalePrinter's intended installed-template policy is **TAR V1 only**. This is a consumer-side policy; LabelEditor remains responsible for creating and editing portable projects. The current ScalePrinter feature branch still retains legacy standalone-ZPL compatibility, which is explicitly transitional and has not yet been removed.
+
+The agreed follow-up plan is:
+
+- ScalePrinter will maintain /templates.json automatically as its sole installed-template registry; it is not part of the TAR archive and is never manually maintained by the user.
+- On controller power-on/restart, ScalePrinter will check every registered TAR V1 template as a set of exactly three same-ID assets (.zpl, .png, .json). Incomplete or damaged sets are unavailable for normal template use; other valid templates remain usable.
+- A separate explicit cleanup operation will remove orphaned, temporary, obsolete and incomplete files, retaining only complete valid TAR V1 template sets registered in /templates.json. A startup consistency check must not turn into an automatic destructive cleanup.
+- Interrupted installation/replacement/removal will use a small staged-write/registry-commit/cleanup sequence and the existing recovery mechanism. Registry updates are automatic. If a registry write or validation fails, no destructive cleanup follows. The last committed complete template must remain recoverable across power loss or ESP32 restart.
+- ScalePrinter validates but does not modify any of the three editor-produced files. The original JSON bytes, including unknown future editor properties, are retained for export.
+- The next schema revision is planned to distinguish package-format version from editor-project schema version, separate fatal validation errors from warnings, and define SHA-256 integrity checks for package members.
+
+These are agreed roadmap items, not claims about current firmware behavior. Keep the shared contract documents synchronized when implementation begins.
