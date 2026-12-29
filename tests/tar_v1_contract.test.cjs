@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
+const zlib = require("node:zlib");
 
 const source = fs.readFileSync("editor.js", "utf8");
 const start = source.indexOf("function zplHeader(form)");
@@ -74,7 +75,33 @@ assert.deepEqual(JSON.parse(JSON.stringify(passport.fields.map(field => field.id
 assert.equal(passport.editor.objects.length, state.objects.length);
 assert.deepEqual(JSON.parse(JSON.stringify(passport.editor.objects.map(object => object.form))), state.objects.map(object => object.form));
 
-const pngFixture = Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,208,0,0,1,224]);
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const name = Buffer.from(type, "ascii");
+  const size = Buffer.alloc(4); size.writeUInt32BE(data.length);
+  const checksum = Buffer.alloc(4); checksum.writeUInt32BE(crc32(Buffer.concat([name, data])));
+  return Buffer.concat([size, name, data, checksum]);
+}
+function makePng(width, height) {
+  const signature = Buffer.from([137,80,78,71,13,10,26,10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc(height * (1 + width * 4), 255);
+  for (let y = 0; y < height; y++) raw[y * (1 + width * 4)] = 0;
+  return Buffer.concat([signature, pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlib.deflateSync(raw)), pngChunk("IEND", Buffer.alloc(0))]);
+}
+const pngFixture = new Uint8Array(makePng(464, 480));
+assert.equal(Buffer.from(pngFixture).readUInt32BE(16), 464);
+assert.equal(Buffer.from(pngFixture).readUInt32BE(20), 480);
 const archive = makeTar([
   { name: "58x60_standard.zpl", data: new TextEncoder().encode(zpl) },
   { name: "58x60_standard.png", data: pngFixture },
@@ -85,4 +112,21 @@ assert.deepEqual(entries.map(entry => entry.name), [
   "58x60_standard.zpl", "58x60_standard.png", "58x60_standard.json"
 ]);
 assert.equal(JSON.parse(Buffer.from(entries[2].data).toString("utf8")).editor.objects.length, state.objects.length);
-console.log("LabelEditor TAR V1 contract checks passed.");
+
+const openStart = source.indexOf("function readTarV1(buffer)");
+const openEnd = source.indexOf('$("fileInput").onchange', openStart);
+assert(openStart >= 0 && openEnd > openStart, "TAR restore helpers must be present");
+const openContext = {
+  TextDecoder, Uint8Array, DataView, Map, Set, W: 464, H: 480,
+  SAMPLE: { name: "Sample", weight: "1.000", composition: "Test", price: "10.00", sum: "10.00", barcode: "123456789012" }
+};
+vm.runInNewContext(source.slice(openStart, openEnd) +
+  "\nthis.openApi={readTarV1,restoreTarProject};", openContext);
+const restored = openContext.openApi.restoreTarProject(archive.buffer);
+assert.equal(restored.template.name, "58x60_standard");
+assert.equal(restored.width, 464);
+assert.equal(restored.height, 480);
+assert.equal(restored.objects.length, state.objects.length);
+assert.equal(restored.objects.find(object => object.fn === "FN1").form, "PRODUCT_NAME");
+assert.equal(restored.objects.find(object => object.fn === "FN6").form, "WORKING");
+console.log("LabelEditor TAR V1 generation and restore checks passed.");
