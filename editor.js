@@ -149,7 +149,8 @@ function restoreTarProject(buffer){
  const passport=JSON.parse(decoderText(jsonEntry.data));
  if(passport.format!=="label-template"||passport.version!==1||!passport.metadata||!passport.size||!passport.editor||!Array.isArray(passport.editor.objects))throw Error("Неподдерживаемый JSON-паспорт");
  const name=passport.metadata.name;if(!/^[A-Za-z0-9_-]{1,47}$/.test(name)||zplEntry.name!==name+".zpl"||pngEntry.name!==name+".png"||jsonEntry.name!==name+".json")throw Error("Имена файлов не совпадают с техническим идентификатором");
- if(!(passport.size.width_mm>0&&passport.size.height_mm>0&&passport.size.dpi>0&&passport.size.width_dots>0&&passport.size.height_dots>0))throw Error("В JSON отсутствуют размеры или DPI");\n if(passport.size.width_dots!==W||passport.size.height_dots!==H)throw Error("Эта версия редактора поддерживает редактирование только 464×480 dots");
+ if(!(passport.size.width_mm>0&&passport.size.height_mm>0&&passport.size.dpi>0&&passport.size.width_dots>0&&passport.size.height_dots>0))throw Error("В JSON отсутствуют размеры или DPI");
+ if(passport.size.width_dots!==W||passport.size.height_dots!==H)throw Error("Эта версия редактора поддерживает редактирование только 464×480 dots");
  const fieldIds=(passport.fields||[]).map(x=>x.id);if(["FN1","FN2","FN3","FN4","FN5","FN6"].some(id=>!fieldIds.includes(id)))throw Error("В JSON отсутствует описание FN1–FN6");
  const objectIds=new Set();for(const o of passport.editor.objects){if(!o.id||objectIds.has(o.id)||!["PRODUCT_NAME","WORKING"].includes(o.form)||!["text","barcode","line-h","line-v"].includes(o.type)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.x<0||o.y<0||o.w<=0||o.h<=0||o.x+o.w>passport.size.width_dots||o.y+o.h>passport.size.height_dots)throw Error("Некорректный объект макета");objectIds.add(o.id);}
  const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
