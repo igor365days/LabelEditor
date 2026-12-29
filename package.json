@@ -1,0 +1,11 @@
+{
+  "name": "label-editor",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --check editor.js && node tests/browser_png.test.cjs && node tests/portable_template.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}
