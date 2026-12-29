@@ -112,3 +112,12 @@ The initial LabelEditor UI profile is 58×60 mm, 203 dpi, 464×480 dots. The for
 
 
 V1 bounded package limits: archive ≤262,144 bytes; ZPL ≤4,096 bytes; PNG ≤196,608 bytes; JSON ≤4,096 bytes. The current editor and ScalePrinter importer enforce these limits. The editor's current canvas profile remains 464×480 dots.
+
+## Bounded V1 field constraints
+
+- `metadata.name` is 1–47 ASCII characters from `A-Z a-z 0-9 _ -`.
+- `display_name` and `description` are UTF-8 strings up to 255 bytes each.
+- `width_mm`, `height_mm` and `dpi` are positive integers up to 999; dot dimensions are positive integers up to 9,999.
+- `editor.objects` contains 6–16 objects. Each object has a unique ID and lies within the declared dot dimensions.
+- Exactly one object is assigned to each FN1–FN6. FN1 belongs to `PRODUCT_NAME`; FN2–FN6 belong to `WORKING`.
+- V1 uses `^CI33`. Text objects include font size and multiline mode; barcode objects include module width; line objects include thickness.
