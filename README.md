@@ -51,6 +51,9 @@ ZPL сохраняет две формы в одном файле: `PRODUCT_NAME
 
 ```sh
 node tests/tar_v1_contract.test.cjs
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node tests/browser_png.test.cjs
 ```
 
-Проверка генерации пакета не заменяет физическую проверку ZPL на HPRT HD600.
+Отдельный Chromium-тест запускает реальный браузерный canvas, получает PNG через canvas.toBlob(), проверяет CRC всех PNG chunks и распаковывает IDAT для проверки размеров изображения. Проверка генерации пакета не заменяет физическую проверку ZPL на HPRT HD600.
