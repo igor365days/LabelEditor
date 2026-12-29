@@ -183,7 +183,9 @@ const damagedArchive = makeTar([
 ]);
 assert.throws(() => openContext.openApi.restoreTarProject(damagedArchive.buffer), /SHA-256 не совпадает/);
 const damagedJson = new Uint8Array(entries[2].data);
-damagedJson[damagedJson.length - 3] ^= 1;
+const digestOffset = Buffer.from(damagedJson).indexOf(Buffer.from(finalPassport.integrity.json));
+assert(digestOffset >= 0);
+damagedJson[digestOffset] = damagedJson[digestOffset] === 48 ? 49 : 48;
 const damagedJsonArchive = makeTar([
   { name: entries[0].name, data: entries[0].data },
   { name: entries[1].name, data: entries[1].data },
