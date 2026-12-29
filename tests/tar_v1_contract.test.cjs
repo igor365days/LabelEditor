@@ -238,7 +238,8 @@ async function testCanvasPreview() {
     document: canvasDocument, FileReader: Reader, Blob, Uint8Array, DataView,
     Promise, Error, W: 464, H: 480, state,
     displayText(object) { return object.name; },
-    eanBars() { return { bits: "101010", full: "123456789012" }; }
+    eanBars() { return { bits: "101010", full: "123456789012" }; },
+    async encodeMonochromePng() { return pngFixture; }
   };
   const canvasStart = source.indexOf("function canvasPreview()");
   const canvasEnd = source.indexOf("async function exportTemplateTar()", canvasStart);
