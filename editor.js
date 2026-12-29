@@ -148,13 +148,14 @@ function makeManifest(){
  base.size={...(base.size||{}),width_mm:58,height_mm:60,dpi:203,width_dots:W,height_dots:H};
  base.fields=fieldMap.map(field=>{
   const old=(base.fields||[]).find(x=>x.id===field.id);
-  return {...field,...(old||{}),...field};
+  return {...(old||{}),...field};
  });
  base.editor={
   ...(base.editor||{}),
   canvas:{...((base.editor||{}).canvas||{}),width_dots:W,height_dots:H,unit:"dots"},
   encoding:state.encoding,
   objects:state.objects.map(o=>({...o})),
+  sample_data:{...state.sample},
   selected_object_id:state.selected||null
  };
  return base;
@@ -201,8 +202,9 @@ function validatePng(bytes){
  if(width!==W||height!==H)throw Error("Размер PNG должен быть 464×480");
  return true;
 }
+function manifestNameFromFiles(files){const entry=[...files.keys()].find(n=>n.endsWith(".json"));return entry?entry.slice(0,-5):"";}
 function validatePackageFiles(files){
- const jsonBytes=files.get(state.template.name+".json");
+ const jsonBytes=files.get(manifestNameFromFiles(files)+".json");
  if(!jsonBytes)throw Error("JSON не найден");
  const manifest=JSON.parse(new TextDecoder().decode(jsonBytes));
  if(manifest.format!=="label-template"||manifest.version!==1||manifest.schema_version!==1)throw Error("Неподдерживаемая версия формата или схемы JSON");
@@ -233,7 +235,7 @@ function restoreManifest(manifest){
   version:1,
   template:{name:manifest.name,display_name:manifest.display_name||manifest.name,description:manifest.description||""},
   width:W,height:H,encoding:manifest.editor.encoding||"^CI33",
-  objects,sample:{...SAMPLE},selected:manifest.editor.selected_object_id||objects[0].id,
+  objects,sample:{...SAMPLE,...(manifest.editor.sample_data||{})},selected:manifest.editor.selected_object_id||objects[0].id,
   importedManifest:structuredClone(manifest)
  };
  syncSamples();render();
