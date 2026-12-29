@@ -155,8 +155,8 @@ function restoreTarProject(buffer){
  const objectIds=new Set();for(const o of passport.editor.objects){if(!o.id||objectIds.has(o.id)||!["PRODUCT_NAME","WORKING"].includes(o.form)||!["text","barcode","line-h","line-v"].includes(o.type)||![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.x<0||o.y<0||o.w<=0||o.h<=0||o.x+o.w>passport.size.width_dots||o.y+o.h>passport.size.height_dots)throw Error("Некорректный объект макета");objectIds.add(o.id);}
  const png=pngEntry.data;if(png.length<24||png[0]!==137||png[1]!==80||png[2]!==78||png[3]!==71)throw Error("Некорректный PNG");
  const view=new DataView(png.buffer,png.byteOffset,png.byteLength);if(view.getUint32(16)!==passport.size.width_dots||view.getUint32(20)!==passport.size.height_dots)throw Error("Размер PNG не совпадает с паспортом");
- const zpl=decoderText(zplEntry.data);if(!zpl.includes("^DFE:PRODUCT_NAME.ZPL")||!zpl.includes("^DFE:WORKING.ZPL"))throw Error("В ZPL отсутствуют обязательные формы");
- for(let i=1;i<=6;i++)if(!zpl.includes("^FN"+i))throw Error("В ZPL отсутствует FN"+i);
+ const zpl=decoderText(zplEntry.data),productStart=zpl.indexOf("^DFE:PRODUCT_NAME.ZPL"),workingStart=zpl.indexOf("^DFE:WORKING.ZPL"),productEnd=zpl.indexOf("^XZ",productStart),workingEnd=zpl.indexOf("^XZ",workingStart);if(productStart<0||workingStart<0||productEnd<0||workingEnd<0||productStart>=workingStart)throw Error("В ZPL отсутствуют обязательные формы");
+ const productForm=zpl.slice(productStart,productEnd),workingForm=zpl.slice(workingStart,workingEnd);if(!productForm.includes("^FN1")||/\^FN[2-6]/.test(productForm)||workingForm.includes("^FN1"))throw Error("Неверное распределение FN по формам");for(let i=2;i<=6;i++)if(!workingForm.includes("^FN"+i))throw Error("В форме WORKING отсутствует FN"+i);
  const ed=passport.editor;return{version:ed.version||1,template:{...passport.metadata},width:passport.size.width_dots,height:passport.size.height_dots,encoding:ed.encoding||"^CI33",objects:ed.objects.map(o=>({...o})),sample:{...SAMPLE},selected:ed.objects[0]?.id||""};
 }
 function decoderText(data){return new TextDecoder("utf-8",{fatal:true}).decode(data);}
