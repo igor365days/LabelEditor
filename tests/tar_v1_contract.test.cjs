@@ -12,6 +12,7 @@ const helpers = source.slice(start, end);
 const state = {
   template: { name: "58x60_standard", display_name: "58×60 Стандарт", description: "Test" },
   width: 464, height: 480, encoding: "^CI33",
+  sample: { name: "Sample", weight: "1.000", composition: "Test", price: "10.00", sum: "10.00", barcode: "123456789012" },
   objects: [
     {id:"fn1",name:"Наименование",fn:"FN1",form:"PRODUCT_NAME",type:"text",x:10,y:10,w:444,h:60,font:20,multiline:true},
     {id:"fn3",name:"Состав",fn:"FN3",form:"WORKING",type:"text",x:10,y:65,w:444,h:295,font:20,multiline:true},
@@ -63,6 +64,11 @@ assert.match(zpl, /\^DFE:WORKING\.ZPL/);
 for (let i = 1; i <= 6; i++) assert.ok(zpl.includes("^FN" + i), "FN" + i);
 assert.ok(!zpl.includes("^FNFN"), "FN prefix must not be duplicated");
 assert.ok(zpl.indexOf("^DFE:PRODUCT_NAME.ZPL") < zpl.indexOf("^DFE:WORKING.ZPL"));
+assert.ok(zpl.includes("^PW464") && zpl.includes("^LL480") && zpl.includes("^CI33"));
+assert.ok(zpl.includes("^TBN") && zpl.includes("^BEN"));
+const referenceZpl = fs.readFileSync("58x60_V1_initial.ZPL", "utf8");
+for (const command of ["^DFE:PRODUCT_NAME.ZPL","^DFE:WORKING.ZPL","^PW464","^LL480","^CI33","^TBN","^BEN","^FN1","^FN2","^FN3","^FN4","^FN5","^FN6"])
+  assert.ok(referenceZpl.includes(command), "reference ZPL command " + command);
 
 const passport = makeManifest();
 assert.equal(passport.format, "label-template");
@@ -129,4 +135,49 @@ assert.equal(restored.height, 480);
 assert.equal(restored.objects.length, state.objects.length);
 assert.equal(restored.objects.find(object => object.fn === "FN1").form, "PRODUCT_NAME");
 assert.equal(restored.objects.find(object => object.fn === "FN6").form, "WORKING");
-console.log("LabelEditor TAR V1 generation and restore checks passed.");
+async function testCanvasPreview() {
+  const canvasContext = {
+    fillRect() {}, fillText() {},
+    measureText(value) { return { width: String(value).length * 8 }; }
+  };
+  class Reader {
+    readAsArrayBuffer(blob) {
+      blob.arrayBuffer().then(buffer => { this.result = buffer; this.onload(); })
+        .catch(() => this.onerror());
+    }
+  }
+  const canvasDocument = {
+    createElement(tag) {
+      assert.equal(tag, "canvas");
+      return {
+        width: 0, height: 0,
+        getContext() { return canvasContext; },
+        toBlob(callback, type) {
+          assert.equal(type, "image/png");
+          callback(new Blob([pngFixture], { type }));
+        }
+      };
+    }
+  };
+  const canvasVm = {
+    document: canvasDocument, FileReader: Reader, Blob, Uint8Array, DataView,
+    Promise, Error, W: 464, H: 480, state,
+    displayText(object) { return object.name; },
+    eanBars() { return { bits: "101010", full: "123456789012" }; }
+  };
+  const canvasStart = source.indexOf("function canvasPreview()");
+  const canvasEnd = source.indexOf("async function exportTemplateTar()", canvasStart);
+  assert(canvasStart >= 0 && canvasEnd > canvasStart);
+  vm.runInNewContext(source.slice(canvasStart, canvasEnd) +
+    "\nthis.canvasApi={canvasPreview};", canvasVm);
+  const preview = await canvasVm.canvasApi.canvasPreview();
+  const bytes = Buffer.from(preview);
+  assert.equal(bytes.readUInt32BE(16), 464);
+  assert.equal(bytes.readUInt32BE(20), 480);
+}
+testCanvasPreview().then(() => {
+  console.log("LabelEditor TAR V1 generation, PNG validation and restore checks passed.");
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
