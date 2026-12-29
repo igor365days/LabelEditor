@@ -138,10 +138,10 @@ function makePassportBytes(zplBytes,pngBytes){
  const passport=makeManifest();
  passport.integrity={algorithm:"sha256",zpl:sha256Hex(zplBytes),png:sha256Hex(pngBytes),json:"0".repeat(64)};
  let jsonText=JSON.stringify(passport); // Compact package JSON stays within the bounded 4 KiB controller parser limit.
- const placeholder='"json": "'+"0".repeat(64)+'"';
+ const placeholder='"json":"'+"0".repeat(64)+'"';
  if(!jsonText.includes(placeholder))throw Error("Не удалось сформировать JSON self-digest placeholder");
  const digest=sha256Hex(u8(jsonText));
- jsonText=jsonText.replace(placeholder,'"json": "'+digest+'"');
+ jsonText=jsonText.replace(placeholder,'"json":"'+digest+'"');
  passport.integrity.json=digest;
  return {passport,jsonText,jsonBytes:u8(jsonText)};
 }
