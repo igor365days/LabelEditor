@@ -24,3 +24,11 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Validate real browser canvas PNG output
         run: node tests/browser_png.test.cjs
+      - name: Build and reopen sample TAR V1 package
+        run: node tests/export_sample_template.cjs
+      - name: Upload sample TAR V1 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: label-template-tar-v1-sample
+          path: artifacts/58x60_standard.tar
+          if-no-files-found: error
