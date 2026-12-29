@@ -1,0 +1,20 @@
+name: LabelEditor checks
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check editor JavaScript syntax
+        run: node --check editor.js
+      - name: Test TAR V1 generation and ZPL contract
+        run: node tests/tar_v1_contract.test.cjs
