@@ -43,6 +43,7 @@ Required top-level properties:
 - `size.width_mm`, `size.height_mm`, `size.dpi`, `size.width_dots`, `size.height_dots`
 - `fields` — full FN1–FN6 definitions.
 - `editor.version`, `editor.encoding`, `editor.objects` — complete ordered editor model.
+- Optional `editor.sample_data` and `editor.selected_object_id` preserve the editor's sample preview values and current selection; they are editor-owned properties and ScalePrinter preserves them without interpretation.
 - `integrity.algorithm: "sha256"` and SHA-256 digests for ZPL, PNG and JSON.
 
 The project model must preserve stable object IDs, type, coordinates, dimensions, font/barcode/line settings, data bindings, object ordering and owning form. It must contain all information needed to reopen and continue editing; PNG must never be used to reconstruct project objects.
