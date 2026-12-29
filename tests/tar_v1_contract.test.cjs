@@ -137,7 +137,7 @@ assert.equal(restored.objects.find(object => object.fn === "FN1").form, "PRODUCT
 assert.equal(restored.objects.find(object => object.fn === "FN6").form, "WORKING");
 const inconsistentPassport = JSON.parse(Buffer.from(entries[2].data).toString("utf8"));
 inconsistentPassport.size.height_dots = 470;
-const inconsistentArchive = api.makeTar([
+const inconsistentArchive = makeTar([
   { name: entries[0].name, data: entries[0].data },
   { name: entries[1].name, data: entries[1].data },
   { name: entries[2].name, data: new Uint8Array(Buffer.from(JSON.stringify(inconsistentPassport), "utf8")) }
